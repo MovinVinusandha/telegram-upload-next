@@ -2,6 +2,7 @@
 
 """Console script for telegram-upload."""
 import os
+from glob import glob
 
 import click
 from telethon.tl.types import User
@@ -163,7 +164,11 @@ def upload(files, to, config, delete_on_success, print_file_id, force_file, forw
         to = async_to_sync(interactive_select_dialog(client))
     elif to is None:
         to = 'me'
-    files = filter(lambda file: is_valid_file(file, lambda message: click.echo(message, err=True)), files)
+    paths = []
+    for file in files:
+        matches = [] if os.path.lexists(file) else sorted(glob(file))
+        paths.extend(matches or [file])
+    files = filter(lambda file: is_valid_file(file, lambda message: click.echo(message, err=True)), paths)
     files = DIRECTORY_MODES[directories](client, files)
     if directories == 'fail':
         # Validate now

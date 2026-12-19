@@ -63,10 +63,10 @@ docker build -t telegram-upload-next .
 mkdir -p config
 docker run --rm -it -u "$(id -u):$(id -g)" \
   -v "$PWD:/files" -v "$PWD/config:/config" \
-  telegram-upload-next upload video.mkv
+  telegram-upload-next upload '*.mkv'
 ```
 
-Use `download` in place of `upload` to receive files. The files and configuration mounts must be writable by the container user.
+Quote wildcard patterns so they expand against files inside the container. Use `download` in place of `upload` to receive files. The files and configuration mounts must be writable by the container user.
 
 ## Acknowledgements
 

@@ -1,5 +1,7 @@
 import os
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock
 
 from telethon.tl.types import DocumentAttributeFilename, User
@@ -40,6 +42,36 @@ class TestUpload(unittest.TestCase):
         self.assertEqual(result.exit_code, 0)
         mock_client.assert_called_once()
         mock_client.return_value.send_files.assert_called_once()
+
+    @patch('telegram_upload.management.TelegramManagerClient')
+    def test_upload_expands_quoted_wildcards(self, mock_client):
+        uploaded = []
+
+        def send_files(entity, files, *args):
+            for file in files:
+                with file:
+                    uploaded.append(os.path.relpath(file.path))
+
+        mock_client.return_value.max_file_size = 1024
+        mock_client.return_value.send_files.side_effect = send_files
+        workspace = TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(workspace.name)
+
+        runner = CliRunner()
+        Path('mounted').mkdir()
+        paths = ['first.mkv', 'second.mkv', 'literal[1].txt', 'literal1.txt',
+                 os.path.join('mounted', 'third.mp4')]
+        for path in paths:
+            Path(path).write_bytes(b'file')
+
+        result = runner.invoke(upload, ['--config', 'config.json', '*.mkv',
+                                       str(Path.cwd() / 'mounted' / '*.mp4'),
+                                       'literal[1].txt', '*.missing'])
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertEqual(uploaded, [paths[0], paths[1], paths[4], paths[2]])
+        self.assertIn('File "*.missing" does not exist.', result.output)
 
     @patch('telegram_upload.management.default_config')
     @patch('telegram_upload.management.TelegramManagerClient')
