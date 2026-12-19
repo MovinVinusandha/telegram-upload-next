@@ -31,7 +31,7 @@ uv run telegram-upload --to username video.mkv
 uv run telegram-download --from username
 ```
 
-Use `--interactive` with either command to select chats and files in the terminal. Use `--large-files split` to upload large files in parts and `--split-files join` to reassemble them on download. The download command's `--delete-on-success` option deletes the Telegram message after the file is downloaded. Both commands support `--help`. See the [usage guide](https://github.com/MovinVinusandha/telegram-upload-next/blob/main/docs/usage.rst) for options such as captions, thumbnails, and proxies.
+Use `--interactive` with either command to select chats and files in the terminal. Use `--large-files split` to upload large files in parts and `--split-files join` to reassemble them on download. The download command's `--delete-on-success` option deletes the Telegram message after the file is downloaded. For natural filename sorting with `--sort`, run `uv sync --locked --extra sorting` and `uv run --extra sorting telegram-upload --sort <files>`. Both commands support `--help`. See the [usage guide](https://github.com/MovinVinusandha/telegram-upload-next/blob/main/docs/usage.rst) for options such as captions, thumbnails, and proxies.
 
 By default, credentials and session data are stored in `~/.config/telegram-upload.json` and `~/.config/telegram-upload.session`. Keep both files private and create a separate session for each machine.
 

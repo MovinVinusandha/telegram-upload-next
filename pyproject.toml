@@ -33,6 +33,9 @@ dependencies = [
     "more-itertools",
 ]
 
+[project.optional-dependencies]
+sorting = ["natsort"]
+
 [project.urls]
 Repository = "https://github.com/MovinVinusandha/telegram-upload-next"
 Upstream = "https://github.com/Nekmo/telegram-upload"
