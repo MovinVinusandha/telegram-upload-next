@@ -208,8 +208,9 @@ class SplitFile(File, FileIO):
     force_file = True
 
     def __init__(self, client: 'TelegramManagerClient', file: Union[str, bytes, int], max_read_size: int, name: str,
-                 *, part_index: int = 0, part_count: Optional[int] = None, part_group=None):
-        super().__init__(client, file)
+                 *, caption: Optional[str] = None, part_index: int = 0, part_count: Optional[int] = None,
+                 part_group=None):
+        super().__init__(client, file, caption=caption)
         self.max_read_size = max_read_size
         self.remaining_size = max_read_size
         self._name = name
@@ -257,6 +258,6 @@ class SplitFiles(LargeFilesBase):
         for part in range(parts):
             size = total_size - (part * self.client.max_file_size) if part >= parts - 1 else self.client.max_file_size
             splitted_file = SplitFile(self.client, file, size, '{}.{}'.format(file_name, str(part).zfill(zfill)),
-                                      part_index=part, part_count=parts, part_group=part_group)
+                                      caption=self.caption, part_index=part, part_count=parts, part_group=part_group)
             splitted_file.seek(self.client.max_file_size * part, split_seek=True)
             yield splitted_file

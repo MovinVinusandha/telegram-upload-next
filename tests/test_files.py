@@ -85,6 +85,20 @@ class TestSplitFile(unittest.TestCase):
 
 
 class TestSplitFiles(unittest.TestCase):
+    def test_split_file_captions(self):
+        path = os.path.abspath(__file__)
+        name = os.path.basename(path)
+        client = Mock(max_file_size=(os.path.getsize(path) + 1) // 2, max_caption_length=200)
+
+        for caption, expected in (('Backup: {file.name}', [f'Backup: {name}'] * 2),
+                                  ('', ['', '']), (None, [f'{name}.00', f'{name}.01'])):
+            with self.subTest(caption=caption):
+                captions = []
+                for part in SplitFiles(client, [path], caption=caption):
+                    with part:
+                        captions.append(part.file_caption)
+                self.assertEqual(captions, expected)
+
     @patch('telegram_upload.upload_files.os.path.getsize', return_value=USER_MAX_FILE_SIZE - 1)
     @patch('telegram_upload.upload_files.File')
     def test_small_file(self, m1, m2):
