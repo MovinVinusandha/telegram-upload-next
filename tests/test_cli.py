@@ -1,6 +1,7 @@
 import asyncio
 import sys
 import unittest
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from telegram_upload.cli import show_checkboxlist, show_radiolist
@@ -50,38 +51,63 @@ class TestShowRadioList(unittest.TestCase):
 
 
 class TestInteractiveListRendering(unittest.IsolatedAsyncioTestCase):
-    async def test_paging_keeps_every_file(self):
+    async def test_download_paging_keeps_large_files_selectable(self):
         from prompt_toolkit.keys import Keys
+        from telethon.tl.types import Document, DocumentAttributeFilename
 
-        from telegram_upload.cli import PAGE_SIZE, IterableCheckboxList
+        from telegram_upload.cli import PAGE_SIZE
+        from telegram_upload.client.telegram_download_client import TelegramDownloadClient
+        from telegram_upload.management import interactive_select_files
 
-        files = [(index, str(index)) for index in range(2 * PAGE_SIZE + 3)]
+        large_index = PAGE_SIZE + 1
+        messages = [
+            SimpleNamespace(
+                document=Document(index, 0, b'', None, 'application/octet-stream',
+                                  4 * 1024 ** 3 if index == large_index else 1024, 1,
+                                  [DocumentAttributeFilename(f'file-{index}.rar')]),
+                text=None, sender=None, date=None,
+            )
+            for index in range(2 * PAGE_SIZE + 3)
+        ]
 
-        async def items():
-            for item in files:
+        async def iter_messages(entity):
+            self.assertEqual(entity, 'me')
+            for message in messages:
                 await asyncio.sleep(0)
-                yield item
+                yield message
 
-        values = items()
-        widget = IterableCheckboxList(values)
-        await widget._init(values)
-        self.assertEqual(widget.values, files[:PAGE_SIZE])
-        widget._selected_index = PAGE_SIZE - 1
-        event = Mock()
-        event.app.layout.current_window.render_info.displayed_lines = range(PAGE_SIZE)
+        client = TelegramDownloadClient(None, 1, 'test')
+        client.iter_messages = iter_messages
 
-        tasks = []
-        loop = asyncio.get_running_loop()
+        async def select_large_file(widget):
+            self.assertEqual([value for value, _ in widget.values], messages[:PAGE_SIZE])
+            widget._selected_index = PAGE_SIZE - 1
+            event = Mock()
+            event.app.layout.current_window.render_info.displayed_lines = range(PAGE_SIZE)
+            tasks = []
+            loop = asyncio.get_running_loop()
 
-        def start_task(coro):
-            tasks.append(loop.create_task(coro))
+            def start_task(coro):
+                tasks.append(loop.create_task(coro))
 
-        with patch('telegram_upload.cli.asyncio.create_task', side_effect=start_task):
-            for key in (Keys.Down, Keys.PageDown):
-                binding, = widget.control.key_bindings.get_bindings_for_keys((key,))
-                binding.handler(event)
-        await asyncio.gather(*tasks)
-        self.assertEqual(widget.values, files)
+            bindings = widget.control.key_bindings
+            with patch('telegram_upload.cli.asyncio.create_task', side_effect=start_task):
+                for key in (Keys.Down, Keys.PageDown):
+                    binding, = bindings.get_bindings_for_keys((key,))
+                    binding.handler(event)
+            await asyncio.gather(*tasks)
+            self.assertEqual([value for value, _ in widget.values], messages)
+            self.assertIn(f'file-{large_index}.rar', widget.values[large_index][1])
+
+            widget._selected_index = large_index
+            select, = bindings.get_bindings_for_keys((' ',))
+            select.handler(event)
+            submit, = bindings.get_bindings_for_keys((Keys.Enter,))
+            submit.handler(event)
+            return event.app.exit.call_args.kwargs['result']
+
+        with patch('telegram_upload.cli.show_cli_widget', side_effect=select_large_file):
+            self.assertEqual(await interactive_select_files(client, 'me'), [messages[large_index]])
 
     async def test_render_and_select_radio_and_checkbox(self):
         from prompt_toolkit import Application
