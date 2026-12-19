@@ -13,7 +13,7 @@ from telethon.utils import pack_bot_file_id
 
 from telegram_upload.client.progress_bar import get_progress_bar
 from telegram_upload.exceptions import TelegramUploadDataLoss, MissingFileError
-from telegram_upload.upload_files import File, SplitFile
+from telegram_upload.upload_files import File, SplitFile, get_file_mime
 from telegram_upload.utils import grouper, async_to_sync, get_environment_integer
 
 PARALLEL_UPLOAD_BLOCKS = get_environment_integer('TELEGRAM_UPLOAD_PARALLEL_UPLOAD_BLOCKS', 4)
@@ -71,10 +71,12 @@ class TelegramUploadClient(TelegramClient):
                 self._complete_upload(file, message, delete_on_success, print_file_id, forward, confirmed_parts)
 
     def _send_file_message(self, entity, file, thumb, progress):
+        attributes = file.file_attributes
+        force_document = file.force_file or (not attributes and get_file_mime(file.path) == 'video')
         message = self.send_file(entity, file, thumb=thumb,
                                  file_size=file.file_size if isinstance(file, File) else None,
-                                 caption=file.file_caption, force_document=file.force_file,
-                                 progress_callback=progress, attributes=file.file_attributes)
+                                 caption=file.file_caption, force_document=force_document,
+                                 progress_callback=progress, attributes=attributes)
         if hasattr(message.media, 'document') and file.file_size != message.media.document.size:
             raise TelegramUploadDataLoss(
                 'Remote document size: {} bytes (local file size: {} bytes)'.format(

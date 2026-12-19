@@ -2,11 +2,13 @@ import asyncio
 import builtins
 import json
 import os
+from datetime import timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from unittest.mock import patch, mock_open, Mock, MagicMock, call
 
+from hachoir.metadata.metadata import MultipleMetadata, RootMetadata
 from telethon import types
 from telethon.errors import FloodPremiumWaitError, FloodWaitError, RPCError
 
@@ -208,6 +210,32 @@ class TestTelegramUploadClient(IsolatedAsyncioTestCase):
                 progress_callback=AnyArg(), attributes=[],
             )
             mock_remove.assert_called_once_with(self.upload_file_path)
+
+    @patch('telegram_upload.upload_files.video_metadata')
+    def test_upload_with_incomplete_video_metadata(self, mock_metadata):
+        path = Path(self.upload_file_path).with_suffix('.mp4')
+        path.write_bytes(Path(self.upload_file_path).read_bytes())
+        fields = {'width': 1920, 'height': 1080, 'duration': timedelta(seconds=1)}
+
+        for missing in fields:
+            with self.subTest(missing=missing):
+                self.client.send_file.reset_mock()
+                metadata = MultipleMetadata()
+                audio = RootMetadata()
+                audio.duration = fields['duration']
+                metadata.addGroup('audio[]', audio)
+                for name, value in fields.items():
+                    if name != missing:
+                        setattr(metadata, name, value)
+                mock_metadata.return_value = metadata
+
+                video = File(Mock(max_caption_length=200), str(path), thumbnail=False)
+                self.client.send_files('me', [video])
+
+                self.client.send_file.assert_called_once_with(
+                    'me', video, thumb=None, file_size=path.stat().st_size, caption='sample',
+                    force_document=True, progress_callback=AnyArg(), attributes=[],
+                )
 
     def test_send_files_data_loss(self):
         mock_client = MagicMock(max_caption_length=200)

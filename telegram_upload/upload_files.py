@@ -56,14 +56,16 @@ def get_file_attributes(file):
         if hasattr(metadata, '_MultipleMetadata__groups'):
             # Is mkv
             meta_groups = metadata._MultipleMetadata__groups
-        if metadata is not None and not metadata.has('width') and meta_groups:
-            video_meta = meta_groups[next(filter(lambda x: x.startswith('video'), meta_groups._key_list))]
-        if metadata is not None:
+        if meta_groups and not metadata_has(metadata, 'width'):
+            video_meta = next((meta_groups[key] for key in meta_groups._key_list if key.startswith('video')),
+                              metadata)
+        if (metadata is not None and metadata_has(metadata, 'duration')
+                and metadata_has(video_meta, 'width') and metadata_has(video_meta, 'height')):
             supports_streaming = isinstance(video_meta, MP4Metadata)
             attrs.append(DocumentAttributeVideo(
-                (0, metadata.get('duration').seconds)[metadata_has(metadata, 'duration')],
-                (0, video_meta.get('width'))[metadata_has(video_meta, 'width')],
-                (0, video_meta.get('height'))[metadata_has(video_meta, 'height')],
+                metadata.get('duration').seconds,
+                video_meta.get('width'),
+                video_meta.get('height'),
                 False,
                 supports_streaming,
             ))
