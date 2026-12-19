@@ -4,11 +4,7 @@ Telegram-upload uses your personal Telegram account to upload and download files
 Turn Telegram into your personal cloud!
 
 
-To **install** telegram-upload, run this command in your terminal:
-
-.. code-block:: console
-
-    $ pip install -U telegram-upload
+See :doc:`installation` to set up the fork with uv.
 
 
 Contents
