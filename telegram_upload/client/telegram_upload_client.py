@@ -13,7 +13,7 @@ from telethon.utils import pack_bot_file_id
 
 from telegram_upload.client.progress_bar import get_progress_bar
 from telegram_upload.exceptions import TelegramUploadDataLoss, MissingFileError
-from telegram_upload.upload_files import File
+from telegram_upload.upload_files import File, SplitFile
 from telegram_upload.utils import grouper, async_to_sync, get_environment_integer
 
 PARALLEL_UPLOAD_BLOCKS = get_environment_integer('TELEGRAM_UPLOAD_PARALLEL_UPLOAD_BLOCKS', 4)
@@ -48,9 +48,27 @@ class TelegramUploadClient(TelegramClient):
 
     def send_files_as_album(self, entity, files, delete_on_success=False, print_file_id=False,
                             forward=()):
-        for files_group in grouper(ALBUM_FILES, files):
-            media = self.send_files(entity, files_group, delete_on_success, print_file_id, forward, send_as_media=True)
-            async_to_sync(self._send_album_media(entity, media))
+        confirmed_parts = {}
+        # A fresh iterator keeps the upload source from restarting between groups.
+        for files_group in grouper(ALBUM_FILES, (file for file in files)):
+            prepared = []
+            try:
+                for file in files_group:
+                    media = self._prepare_file(entity, file, send_as_media=True)
+                    if media is not None:
+                        prepared.append((file, media))
+            finally:
+                for file in files_group:
+                    if not file.closed:
+                        file.close()
+            if not prepared:
+                continue
+
+            messages = async_to_sync(self._send_album_media(entity, [media for _, media in prepared]))
+            if not messages or len(messages) != len(prepared) or any(message is None for message in messages):
+                raise TelegramUploadDataLoss('Telegram did not confirm delivery of every album item.')
+            for (file, _), message in zip(prepared, messages):
+                self._complete_upload(file, message, delete_on_success, print_file_id, forward, confirmed_parts)
 
     def _send_file_message(self, entity, file, thumb, progress):
         message = self.send_file(entity, file, thumb=thumb,
@@ -115,29 +133,52 @@ class TelegramUploadClient(TelegramClient):
                 click.echo(f'The file "{file.file_name}" could not be uploaded: {e}. It will not be retried.', err=True)
         return message
 
+    def _prepare_file(self, entity, file, send_as_media):
+        thumb = None
+        try:
+            thumb = file.get_thumbnail()
+            message = self.send_one_file(entity, file, send_as_media, thumb=thumb)
+        finally:
+            file.close()
+            if thumb and not file.is_custom_thumbnail and os.path.lexists(thumb):
+                os.remove(thumb)
+        if message is None:
+            click.echo('Failed to upload file "{}"'.format(file.file_name), err=True)
+        return message
+
+    def _complete_upload(self, file, message, delete_on_success, print_file_id, forward, confirmed_parts):
+        if print_file_id:
+            click.echo('Uploaded successfully "{}" (file_id {})'.format(file.file_name,
+                                                                        pack_bot_file_id(message.media)))
+        if forward:
+            self.forward_to(message, forward)
+        if not delete_on_success:
+            return
+        if isinstance(file, SplitFile):
+            if file.part_count is None:
+                return
+            confirmed = confirmed_parts.setdefault(file.part_group, set())
+            confirmed.add(file.part_index)
+            if len(confirmed) != file.part_count:
+                return
+            del confirmed_parts[file.part_group]
+
+        click.echo('Deleting "{}"'.format(file.path))
+        os.remove(file.path)
+
     def send_files(self, entity, files: Iterable[File], delete_on_success=False, print_file_id=False,
                    forward=(), send_as_media: bool = False):
         has_files = False
         messages = []
+        confirmed_parts = {}
         for file in files:
             has_files = True
-            thumb = file.get_thumbnail()
-            try:
-                message = self.send_one_file(entity, file, send_as_media, thumb=thumb)
-            finally:
-                if thumb and not file.is_custom_thumbnail and os.path.lexists(thumb):
-                    os.remove(thumb)
+            message = self._prepare_file(entity, file, send_as_media)
             if message is None:
-                click.echo('Failed to upload file "{}"'.format(file.file_name), err=True)
-            if message and print_file_id:
-                click.echo('Uploaded successfully "{}" (file_id {})'.format(file.file_name,
-                                                                            pack_bot_file_id(message.media)))
-            if message and delete_on_success:
-                click.echo('Deleting "{}"'.format(file))
-                os.remove(file.path)
-            if message:
-                self.forward_to(message, forward)
-                messages.append(message)
+                continue
+            if not send_as_media:
+                self._complete_upload(file, message, delete_on_success, print_file_id, forward, confirmed_parts)
+            messages.append(message)
         if not has_files:
             raise MissingFileError('Files do not exist.')
         return messages

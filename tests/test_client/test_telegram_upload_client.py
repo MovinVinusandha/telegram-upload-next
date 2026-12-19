@@ -1,6 +1,7 @@
 import builtins
 import json
 import os
+from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -12,7 +13,7 @@ from telethon.errors import FloodWaitError, RPCError
 
 from telegram_upload.client.telegram_upload_client import TelegramUploadClient
 from telegram_upload.exceptions import TelegramUploadDataLoss, MissingFileError
-from telegram_upload.upload_files import File
+from telegram_upload.upload_files import File, SplitFiles
 
 
 try:
@@ -70,17 +71,60 @@ class TestTelegramUploadClient(IsolatedAsyncioTestCase):
             self.client.get_input_entity.return_value,
         )
 
-    @patch('telegram_upload.client.telegram_upload_client.TelegramUploadClient.send_files')
-    @patch('telegram_upload.client.telegram_upload_client.TelegramUploadClient._send_album_media')
-    @unittest.skipIf(sys.version_info < (3, 8), "TypeError: An asyncio.Future, a coroutine or an awaitable is required")
-    def test_send_files_as_album(self, mock_send_album_media: MagicMock, mock_send_files: MagicMock):
-        entity = "entity"
-        mock_files = [MagicMock(), MagicMock()]
-        self.client.send_files_as_album(entity, mock_files)
-        mock_send_files.assert_called_once_with(
-            entity, tuple(mock_files), False, False, (), send_as_media=True
-        )
-        mock_send_album_media.assert_called_once_with(entity, mock_send_files.return_value)
+    def test_send_files_as_album(self):
+        file = File(Mock(max_caption_length=200), self.upload_file_path, thumbnail=False)
+        prepared = Mock()
+        message = Mock()
+        self.client.send_one_file = Mock(return_value=prepared)
+        self.client.forward_to = Mock()
+
+        async def confirm_album(entity, media):
+            self.assertEqual(entity, 'me')
+            self.assertEqual(media, [prepared])
+            self.assertTrue(file.closed)
+            self.assertTrue(os.path.exists(self.upload_file_path))
+            self.client.forward_to.assert_not_called()
+            return [message]
+
+        self.client._send_album_media = confirm_album
+        with patch('telegram_upload.client.telegram_upload_client.pack_bot_file_id') as pack_id:
+            self.client.send_files_as_album('me', [file], delete_on_success=True, print_file_id=True,
+                                            forward=('destination',))
+        pack_id.assert_called_once_with(message.media)
+        self.client.forward_to.assert_called_once_with(message, ('destination',))
+        self.assertFalse(os.path.exists(self.upload_file_path))
+
+    def test_album_failure_preserves_source(self):
+        for result in (RuntimeError('send failed'), [None]):
+            with self.subTest(result=result):
+                file = File(Mock(), self.upload_file_path, thumbnail=False)
+                self.client.send_one_file = Mock(return_value=Mock())
+                self.client.forward_to = Mock()
+                if isinstance(result, Exception):
+                    self.client._send_album_media = AsyncMock(side_effect=result)
+                else:
+                    self.client._send_album_media = AsyncMock(return_value=result)
+                with self.assertRaises((RuntimeError, TelegramUploadDataLoss)):
+                    self.client.send_files_as_album('me', [file], delete_on_success=True, forward=('destination',))
+                self.assertTrue(file.closed)
+                self.assertTrue(os.path.exists(self.upload_file_path))
+                self.client.forward_to.assert_not_called()
+
+    def test_split_source_is_deleted_only_after_all_album_groups_confirm(self):
+        for fail_first_part in (True, False):
+            with self.subTest(fail_first_part=fail_first_part):
+                Path(self.upload_file_path).write_bytes(b'12345678901')
+                files = SplitFiles(Mock(max_file_size=1), [self.upload_file_path], thumbnail=False)
+                self.client.send_one_file = Mock(side_effect=[None if fail_first_part else Mock()] + [Mock()] * 10)
+
+                async def confirm_album(entity, media):
+                    self.assertTrue(os.path.exists(self.upload_file_path))
+                    return [Mock() for _ in media]
+
+                self.client._send_album_media = AsyncMock(side_effect=confirm_album)
+                self.client.send_files_as_album('me', files, delete_on_success=True)
+                self.assertEqual(self.client._send_album_media.await_count, 2)
+                self.assertEqual(os.path.exists(self.upload_file_path), fail_first_part)
 
     @patch('telegram_upload.management.default_config')
     def test_missing_file(self, m1):

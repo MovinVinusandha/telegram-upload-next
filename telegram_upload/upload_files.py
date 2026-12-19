@@ -5,7 +5,7 @@ import os
 
 import mimetypes
 from io import FileIO, SEEK_SET
-from typing import Union, TYPE_CHECKING
+from typing import Optional, Union, TYPE_CHECKING
 
 import click
 from hachoir.metadata.metadata import RootMetadata
@@ -205,11 +205,15 @@ class File(FileIO):
 class SplitFile(File, FileIO):
     force_file = True
 
-    def __init__(self, client: 'TelegramManagerClient', file: Union[str, bytes, int], max_read_size: int, name: str):
+    def __init__(self, client: 'TelegramManagerClient', file: Union[str, bytes, int], max_read_size: int, name: str,
+                 *, part_index: int = 0, part_count: Optional[int] = None, part_group=None):
         super().__init__(client, file)
         self.max_read_size = max_read_size
         self.remaining_size = max_read_size
         self._name = name
+        self.part_index = part_index
+        self.part_count = part_count
+        self.part_group = part_group
 
     def read(self, size: int = -1) -> bytes:
         if size == -1:
@@ -247,8 +251,10 @@ class SplitFiles(LargeFilesBase):
         total_size = os.path.getsize(file)
         parts = math.ceil(total_size / self.client.max_file_size)
         zfill = int(math.log10(10)) + 1
+        part_group = object()
         for part in range(parts):
             size = total_size - (part * self.client.max_file_size) if part >= parts - 1 else self.client.max_file_size
-            splitted_file = SplitFile(self.client, file, size, '{}.{}'.format(file_name, str(part).zfill(zfill)))
+            splitted_file = SplitFile(self.client, file, size, '{}.{}'.format(file_name, str(part).zfill(zfill)),
+                                      part_index=part, part_count=parts, part_group=part_group)
             splitted_file.seek(self.client.max_file_size * part, split_seek=True)
             yield splitted_file
