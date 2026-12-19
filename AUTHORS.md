@@ -1,9 +1,17 @@
-# Credits
+# Authors and contributors
 
-## Development lead
+## Original Author
 
-- Nekmo <contacto@nekmo.com>
+- Nekmo
+
+## Original Contributors
+
+- Christian Aguilera (@cristian64)
+
+## Current Maintainer
+
+- Movin Vinusandha
 
 ## Contributors
 
-- Christian Aguilera (@cristian64)
+The [fork's commit history](https://github.com/MovinVinusandha/telegram-upload-next/commits/main/) records contributions to this project.

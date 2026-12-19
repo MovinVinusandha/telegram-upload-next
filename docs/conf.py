@@ -180,7 +180,6 @@ html_static_path = ['_static']
 #         'navigation.html',
 #         'relations.html',
 #         'searchbox.html',
-#         'donate.html',
 #     ]
 # }
 

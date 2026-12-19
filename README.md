@@ -1,6 +1,6 @@
 # telegram-upload-next
 
-This is an independently maintained fork of [Nekmo/telegram-upload](https://github.com/Nekmo/telegram-upload). It uses your personal Telegram account to upload and download files up to 4 GiB per file for Premium users and 2 GiB for free users. The Python import and command names are `telegram_upload`, `telegram-upload`, and `telegram-download`.
+Movin Vinusandha maintains telegram-upload-next as an independent fork of telegram-upload. It uses your personal Telegram account to upload and download files up to 4 GiB per file for Premium users and 2 GiB for free users. The Python import and command names are `telegram_upload`, `telegram-upload`, and `telegram-download`.
 
 ## Prerequisites
 
@@ -59,6 +59,8 @@ docker run --rm -it -u "$(id -u):$(id -g)" \
 
 Use `download` in place of `upload` to receive files. The files and configuration mounts must be writable by the container user.
 
-## Credits and license
+## Acknowledgements
 
-Nekmo and the [upstream contributors](https://github.com/Nekmo/telegram-upload/graphs/contributors) developed the original application using [Telethon](https://github.com/LonamiWebs/Telethon). See [AUTHORS.md](AUTHORS.md) for contributor attribution and [LICENSE](LICENSE) for the MIT license.
+Nekmo and the upstream contributors developed the original application using [Telethon](https://github.com/LonamiWebs/Telethon). See the [original repository](https://github.com/Nekmo/telegram-upload) and [AUTHORS.md](AUTHORS.md) for credits.
+
+Released under the [MIT license](LICENSE). For help with the fork, use its [issue tracker](https://github.com/MovinVinusandha/telegram-upload-next/issues).
