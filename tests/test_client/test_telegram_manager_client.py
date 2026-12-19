@@ -3,13 +3,14 @@ import unittest
 from unittest.mock import patch, MagicMock, mock_open
 
 import socks
+from telethon.errors import PhoneNumberInvalidError, UpdateAppToLoginError
 from telethon.network import ConnectionTcpMTProxyRandomizedIntermediate
 
 from telegram_upload.client import TelegramManagerClient
 from telegram_upload.client.telegram_manager_client import phone_match, parse_proxy_string, USER_MAX_FILE_SIZE, \
     BOT_USER_MAX_FILE_SIZE, PREMIUM_USER_MAX_FILE_SIZE, USER_MAX_CAPTION_LENGTH, PREMIUM_USER_MAX_CAPTION_LENGTH
 from telegram_upload.config import SESSION_FILE
-from telegram_upload.exceptions import TelegramProxyError
+from telegram_upload.exceptions import TelegramProxyError, TelegramUploadError
 
 
 CONFIG_DATA = {'api_hash': '', 'api_id': ''}
@@ -17,12 +18,14 @@ CONFIG_DATA = {'api_hash': '', 'api_id': ''}
 
 class TestPhoneMatch(unittest.TestCase):
     def test_not_valid_phone(self):
-        with self.assertRaises(ValueError):
-            phone_match('foo')
+        for number in ('foo', '+34612345678x', '0612345678', '()'):
+            with self.subTest(number=number), self.assertRaises(ValueError):
+                phone_match(number)
 
     def test_number(self):
-        number = '+34612345678'
-        self.assertEqual(phone_match(number), number)
+        for number in ('+34612345678', '34612345678', ' +34 (612) 34.56-78 '):
+            with self.subTest(number=number):
+                self.assertEqual(phone_match(number), '+34612345678')
 
 
 class TestParseProxyString(unittest.TestCase):
@@ -85,6 +88,15 @@ class TestTelegramManagerClient(unittest.TestCase):
             phone=phone, password=password, bot_token=bot_token, force_sms=force_sms, first_name=first_name,
             last_name=last_name, max_attempts=max_attempts,
         )
+
+    @patch.object(TelegramManagerClient, '__init__', return_value=None)
+    @patch('telegram_upload.client.telegram_manager_client.TelegramUploadClient.start')
+    def test_start_reports_login_rejections(self, mock_start, _):
+        for error, message in ((PhoneNumberInvalidError, 'country code'),
+                               (UpdateAppToLoginError, 'Rebuild the Docker image')):
+            with self.subTest(error=error.__name__), self.assertRaisesRegex(TelegramUploadError, message):
+                mock_start.side_effect = error(request=None)
+                TelegramManagerClient('config.json').start()
 
     @patch('builtins.open', mock_open(read_data=json.dumps(CONFIG_DATA)))
     @patch('telegram_upload.client.telegram_manager_client.TelegramManagerClient.__init__', return_value=None)
