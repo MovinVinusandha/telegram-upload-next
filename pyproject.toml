@@ -24,12 +24,11 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
 ]
 dependencies = [
-    "telethon",
-    "click>=6.0",
+    "telethon>=1.46,<2",
+    "click>=8.1.8",
     "cryptg",
     "hachoir",
-    # Interactive lists use the dialog widget internals that changed in 3.0.52.
-    "prompt_toolkit<3.0.52",
+    "prompt_toolkit>=3.0.52",
     "pysocks",
     "more-itertools",
 ]
