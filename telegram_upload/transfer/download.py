@@ -140,6 +140,14 @@ def get_join_strategy(download_file: 'DownloadFile') -> Optional[JoinStrategyBas
             return strategy
 
 
+def _get_document_filename_attribute(document):
+    return next((attr for attr in document.attributes if isinstance(attr, DocumentAttributeFilename)), None)
+
+
+def get_message_file_attribute(message):
+    return _get_document_filename_attribute(message.document)
+
+
 class DownloadFile:
     """File to download. This includes the Telethon message with the file."""
     downloaded_file_name: Optional[str] = None
@@ -156,8 +164,7 @@ class DownloadFile:
     @cached_property
     def filename_attr(self) -> Optional[DocumentAttributeFilename]:
         """Get the document attribute file name attribute in the document."""
-        return next(filter(lambda x: isinstance(x, DocumentAttributeFilename),
-                           self.document.attributes), None)
+        return _get_document_filename_attribute(self.document)
 
     @cached_property
     def file_name(self) -> str:

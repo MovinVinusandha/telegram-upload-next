@@ -22,3 +22,8 @@ def default_config():
     if os.path.lexists(CONFIG_FILE):
         return CONFIG_FILE
     return prompt_config(CONFIG_FILE)
+
+
+def load_config(config_file):
+    with open(config_file) as f:
+        return json.load(f)

@@ -10,9 +10,9 @@ import click
 from telethon.tl.types import User
 
 from telegram_upload.cli.interactive import show_checkboxlist, show_radiolist
-from telegram_upload.client import TelegramManagerClient, get_message_file_attribute
+from telegram_upload.client import TelegramManagerClient
 from telegram_upload.config import default_config, CONFIG_FILE
-from telegram_upload.transfer.download import KeepDownloadSplitFiles, JoinDownloadSplitFiles
+from telegram_upload.transfer.download import KeepDownloadSplitFiles, JoinDownloadSplitFiles, get_message_file_attribute
 from telegram_upload.exceptions import catch
 from telegram_upload.transfer.upload import NoDirectoriesFiles, RecursiveFiles, NoLargeFiles, SplitFiles, is_valid_file
 from telegram_upload.utils import async_to_sync, amap, sync_to_async_iterator
@@ -43,8 +43,10 @@ def get_file_display_name(message):
     is_document = message.document
     if is_document and message.document.mime_type:
         display_name_parts.append(message.document.mime_type.split('/')[0])
-    if is_document and get_message_file_attribute(message):
-        display_name_parts.append(get_message_file_attribute(message).file_name)
+    if is_document:
+        filename = get_message_file_attribute(message)
+        if filename:
+            display_name_parts.append(filename.file_name)
     if message.text:
         display_name_parts.append(f'[{message.text}]' if display_name_parts else message.text)
     from_user = message.sender and isinstance(message.sender, User)
