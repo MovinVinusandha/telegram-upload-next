@@ -1,6 +1,6 @@
 # telegram-upload-next
 
-Movin Vinusandha maintains telegram-upload-next as an independent fork of telegram-upload. It uses your personal Telegram account to upload and download files up to 4 GiB per file for Premium users and 2 GiB for free users. The Python import and command names are `telegram_upload`, `telegram-upload`, and `telegram-download`.
+Movin Vinusandha maintains telegram-upload-next as an independent fork of telegram-upload. It uses your personal Telegram account to upload and download files. The per-file upload limit is 4,000 MiB for Premium users and 2,000 MiB for free users. The Python import and command names are `telegram_upload`, `telegram-upload`, and `telegram-download`.
 
 ## Prerequisites
 
@@ -22,13 +22,13 @@ The `.python-version` file sets the default development version. Use `uv sync --
 
 ## Upload and download
 
-The first run asks for your phone number, API ID, and API hash. The default chat for uploads and downloads is Saved Messages. A download stops at the first text message it encounters. Use `--to` or `--from` to select another chat.
+The first run asks for your phone number, API ID, and API hash. The default chat for uploads and downloads is Saved Messages. By default, a noninteractive download stops at the first message without a file. Use `--history` to scan the full chat history for files. Use `--to` or `--from` to select another chat.
 
 ```sh
 uv run telegram-upload video.mkv
 uv run telegram-download
 uv run telegram-upload --to username video.mkv
-uv run telegram-download --from username
+uv run telegram-download --from username --history
 ```
 
 Use `--interactive` with either command to select chats and files in the terminal. Use `--large-files split` to upload large files in parts and `--split-files join` to reassemble them on download. The download command's `--delete-on-success` option deletes the Telegram message after the file is downloaded. For natural filename sorting with `--sort`, run `uv sync --locked --extra sorting` and `uv run --extra sorting telegram-upload --sort <files>`. Both commands support `--help`. See the [usage guide](https://github.com/MovinVinusandha/telegram-upload-next/blob/main/docs/usage.rst) for options such as captions, thumbnails, and proxies.
@@ -63,10 +63,10 @@ docker build -t telegram-upload-next .
 mkdir -p config
 docker run --rm -it -u "$(id -u):$(id -g)" \
   -v "$PWD:/files" -v "$PWD/config:/config" \
-  telegram-upload-next upload video.mkv
+  telegram-upload-next upload '*.mkv'
 ```
 
-Use `download` in place of `upload` to receive files. The files and configuration mounts must be writable by the container user.
+Quote wildcard patterns so they expand against files inside the container. Use `download` in place of `upload` to receive files. The files and configuration mounts must be writable by the container user.
 
 ## Acknowledgements
 

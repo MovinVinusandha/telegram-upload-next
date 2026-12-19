@@ -21,6 +21,16 @@ The latest caption message will be *"This is a file with name file.txt"*. In cas
 variable will be keep without replacing. The rest of variables will be replaced correctly. In case of a sintax error
 the entire caption will be keep without replacing.
 
+For a multiline caption, include the line break inside the quoted argument:
+
+.. code-block:: bash
+
+    telegram-upload image.jpg --caption 'Caption
+    #tag1 #tag2'
+
+On one command line, Bash and Zsh accept ``--caption $'Caption\n#tag1 #tag2'``.
+PowerShell accepts ``--caption "Caption`n#tag1 #tag2"``. A plain ``\n`` in an ordinary quoted argument stays literal.
+
 The caption variables can be Python attributes of the ``{file}`` & ``{now}`` objects. Some methods without arguments are
 available too. In case of accesing to a unsupported method, the variable will be keep without replacing. The private
 attributes are prohibited for security reasons.

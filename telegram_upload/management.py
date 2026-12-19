@@ -2,6 +2,7 @@
 
 """Console script for telegram-upload."""
 import os
+from glob import glob
 
 import click
 from telethon.tl.types import User
@@ -145,7 +146,7 @@ class MutuallyExclusiveOption(click.Option):
 def upload(files, to, config, delete_on_success, print_file_id, force_file, forward, directories, large_files, caption,
            no_thumbnail, thumbnail_file, proxy, album, interactive, sort):
     """Upload one or more files to Telegram using your personal account.
-    The maximum file size is 2 GiB for free users and 4 GiB for premium accounts.
+    The per-file upload limit is 2,000 MiB for free users and 4,000 MiB for Premium users.
     By default, they will be saved in your saved messages.
     """
     client = TelegramManagerClient(config or default_config(), proxy=proxy)
@@ -163,7 +164,11 @@ def upload(files, to, config, delete_on_success, print_file_id, force_file, forw
         to = async_to_sync(interactive_select_dialog(client))
     elif to is None:
         to = 'me'
-    files = filter(lambda file: is_valid_file(file, lambda message: click.echo(message, err=True)), files)
+    paths = []
+    for file in files:
+        matches = [] if os.path.lexists(file) else sorted(glob(file))
+        paths.extend(matches or [file])
+    files = filter(lambda file: is_valid_file(file, lambda message: click.echo(message, err=True)), paths)
     files = DIRECTORY_MODES[directories](client, files)
     if directories == 'fail':
         # Validate now
@@ -204,11 +209,13 @@ def upload(files, to, config, delete_on_success, print_file_id, force_file, forw
               help='Defines how to download large files split in Telegram. By default the files are not merged.')
 @click.option('-i', '--interactive', is_flag=True,
               help='Use interactive mode.')
-def download(from_, config, delete_on_success, proxy, split_files, interactive):
-    """Download all the latest messages that are files in a chat, by default download
-    from "saved messages". It is recommended to forward the files to download to
-    "saved messages" and use parameter ``--delete-on-success``. Forwarded messages will
-    be removed from the chat after downloading, such as a download queue.
+@click.option('--history', is_flag=True, cls=MutuallyExclusiveOption, mutually_exclusive=['interactive'],
+              help='Scan the full chat history for files.')
+def download(from_, config, delete_on_success, proxy, split_files, interactive, history=False):
+    """Download files from a chat, defaulting to Saved Messages.
+
+    Queue mode stops at the first message without a file. Use --history to scan older messages.
+    Use --delete-on-success to remove each downloaded message from the chat.
     """
     client = TelegramManagerClient(config or default_config(), proxy=proxy)
     client.start()
@@ -225,7 +232,7 @@ def download(from_, config, delete_on_success, proxy, split_files, interactive):
         click.echo('[SPACE] Select files [ENTER] Download selected files')
         messages = async_to_sync(interactive_select_files(client, from_))
     else:
-        messages = client.find_files(from_)
+        messages = client.find_files(from_, history=history)
     messages_cls = DOWNLOAD_SPLIT_FILE_MODES[split_files]
     download_files = messages_cls(reversed(list(messages)))
     client.download_files(from_, download_files, delete_on_success)

@@ -4,8 +4,12 @@
 import sys
 
 import click
+from telethon.errors import AuthKeyUnregisteredError, SessionRevokedError
 
 from telegram_upload.config import prompt_config
+
+
+SESSION_ERRORS = (AuthKeyUnregisteredError, SessionRevokedError)
 
 
 class ThumbError(Exception):
@@ -70,6 +74,11 @@ def catch(fn):
             click.echo('The api_id/api_hash combination is invalid. Re-enter both values.')
             prompt_config(e.config_file)
             return catch(fn)(*args, **kwargs)
+        except SESSION_ERRORS as error:
+            reason = ('Telegram revoked this session.' if isinstance(error, SessionRevokedError)
+                      else 'Telegram reports an unregistered authorization key for this session.')
+            click.echo(f'Error: {reason} Set a new session path in your config and sign in again.', err=True)
+            sys.exit(1)
         except TelegramUploadError as e:
             sys.stderr.write('[Error] telegram-upload Exception:\n{}\n'.format(e))
             exit(e.error_code)

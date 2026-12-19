@@ -8,14 +8,14 @@ from urllib.parse import urlparse
 
 import click
 import telethon.sync  # noqa: F401 - enables synchronous Telethon calls
-from telethon.errors import ApiIdInvalidError
+from telethon.errors import ApiIdInvalidError, PhoneNumberInvalidError, UpdateAppToLoginError
 from telethon.network import ConnectionTcpMTProxyRandomizedIntermediate
 from telethon.tl.types import DocumentAttributeFilename, User, InputPeerUser
 
 from telegram_upload.client.telegram_download_client import TelegramDownloadClient
 from telegram_upload.client.telegram_upload_client import TelegramUploadClient
 from telegram_upload.config import SESSION_FILE
-from telegram_upload.exceptions import TelegramProxyError, InvalidApiFileError
+from telegram_upload.exceptions import InvalidApiFileError, TelegramProxyError, TelegramUploadError
 
 if sys.version_info < (3, 8):
     cached_property = property
@@ -24,8 +24,9 @@ else:
 
 
 BOT_USER_MAX_FILE_SIZE = 52428800  # 50MB
-USER_MAX_FILE_SIZE = 2097152000  # 2GB
-PREMIUM_USER_MAX_FILE_SIZE = 4194304000  # 4GB
+# Telegram app configuration allows 4,000 or 8,000 parts of up to 512 KiB each.
+USER_MAX_FILE_SIZE = 4_000 * 512 * 1024
+PREMIUM_USER_MAX_FILE_SIZE = 8_000 * 512 * 1024
 USER_MAX_CAPTION_LENGTH = 1024
 PREMIUM_USER_MAX_CAPTION_LENGTH = 2048
 PROXY_ENVIRONMENT_VARIABLE_NAMES = [
@@ -41,10 +42,11 @@ def get_message_file_attribute(message):
 
 
 def phone_match(value):
-    match = re.match(r'\+?[0-9.()\[\] \-]+', value)
-    if match is None:
-        raise ValueError('{} is not a valid phone'.format(value))
-    return value
+    value = value.strip()
+    number = re.sub(r'[^0-9]', '', value)
+    if not re.fullmatch(r'\+?[0-9.()\[\] \-]+', value) or not re.fullmatch(r'[1-9][0-9]{0,14}', number):
+        raise ValueError('Enter an international phone number with its country code (for example, +441234567890).')
+    return '+' + number
 
 
 def get_proxy_environment_variable():
@@ -92,7 +94,7 @@ class TelegramManagerClient(TelegramUploadClient, TelegramDownloadClient):
 
     def start(
             self,
-            phone=lambda: click.prompt('Please enter your phone', type=phone_match),
+            phone=lambda: click.prompt('Please enter your phone number with its country code', type=phone_match),
             password=lambda: getpass.getpass('Please enter your password: '),
             *,
             bot_token=None, force_sms=False, code_callback=None,
@@ -102,6 +104,12 @@ class TelegramManagerClient(TelegramUploadClient, TelegramDownloadClient):
                                  first_name=first_name, last_name=last_name, max_attempts=max_attempts)
         except ApiIdInvalidError:
             raise InvalidApiFileError(self.config_file)
+        except PhoneNumberInvalidError as error:
+            raise TelegramUploadError('Telegram rejected the phone number. Check the country code and number.') from error
+        except UpdateAppToLoginError as error:
+            raise TelegramUploadError(
+                'Telegram requires a newer login client. Rebuild the Docker image or update your installation.'
+            ) from error
 
     @cached_property
     def me(self) -> Union[User, InputPeerUser]:

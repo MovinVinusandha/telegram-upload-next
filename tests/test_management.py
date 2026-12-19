@@ -1,5 +1,7 @@
 import os
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock
 
 from telethon.tl.types import DocumentAttributeFilename, User
@@ -41,6 +43,51 @@ class TestUpload(unittest.TestCase):
         mock_client.assert_called_once()
         mock_client.return_value.send_files.assert_called_once()
 
+    @patch('telegram_upload.management.TelegramManagerClient')
+    def test_upload_preserves_multiline_caption(self, mock_client):
+        client = mock_client.return_value
+        client.max_file_size = 1024 * 1024
+        client.max_caption_length = 200
+        path = os.path.join(directory, 'test_management.py')
+        for line_break in ('\n', '\r\n'):
+            with self.subTest(line_break=line_break):
+                caption = f'Caption {{file.name}}{line_break}#tags'
+                result = CliRunner().invoke(upload, ['--config', 'config.json', '--caption', caption, path])
+                self.assertEqual(result.exit_code, 0, result.output)
+                file, = client.send_files.call_args.args[1]
+                with file:
+                    self.assertEqual(file.file_caption, f'Caption test_management.py{line_break}#tags')
+
+    @patch('telegram_upload.management.TelegramManagerClient')
+    def test_upload_expands_quoted_wildcards(self, mock_client):
+        uploaded = []
+
+        def send_files(entity, files, *args):
+            for file in files:
+                with file:
+                    uploaded.append(os.path.relpath(file.path))
+
+        mock_client.return_value.max_file_size = 1024
+        mock_client.return_value.send_files.side_effect = send_files
+        workspace = TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(workspace.name)
+
+        runner = CliRunner()
+        Path('mounted').mkdir()
+        paths = ['first.mkv', 'second.mkv', 'literal[1].txt', 'literal1.txt',
+                 os.path.join('mounted', 'third.mp4')]
+        for path in paths:
+            Path(path).write_bytes(b'file')
+
+        result = runner.invoke(upload, ['--config', 'config.json', '*.mkv',
+                                       str(Path.cwd() / 'mounted' / '*.mp4'),
+                                       'literal[1].txt', '*.missing'])
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertEqual(uploaded, [paths[0], paths[1], paths[4], paths[2]])
+        self.assertIn('File "*.missing" does not exist.', result.output)
+
     @patch('telegram_upload.management.default_config')
     @patch('telegram_upload.management.TelegramManagerClient')
     def test_exclusive(self, m1, m2):
@@ -53,9 +100,20 @@ class TestUpload(unittest.TestCase):
 class TestDownload(unittest.TestCase):
     @patch('telegram_upload.management.default_config')
     @patch('telegram_upload.management.TelegramManagerClient')
-    def test_download(self, m1, m2):
-        runner = CliRunner()
-        result = runner.invoke(download, [])
-        self.assertEqual(result.exit_code, 0)
-        m1.assert_called_once()
-        m1.return_value.download_files.assert_called_once()
+    def test_download(self, mock_client, _):
+        client = mock_client.return_value
+        cases = (([], 'me', False), (['--from', 'chat', '--history'], 'chat', True))
+        for args, entity, history in cases:
+            with self.subTest(args=args):
+                mock_client.reset_mock()
+                result = CliRunner().invoke(download, args)
+                self.assertEqual(result.exit_code, 0, result.output)
+                client.find_files.assert_called_once_with(entity, history=history)
+                client.download_files.assert_called_once()
+
+    @patch('telegram_upload.management.TelegramManagerClient')
+    def test_history_and_interactive_are_mutually_exclusive(self, mock_client):
+        result = CliRunner().invoke(download, ['--interactive', '--history'])
+        self.assertEqual(result.exit_code, 2)
+        self.assertIn('mutually exclusive', result.output)
+        mock_client.assert_not_called()

@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "telegram-upload-next"
 dynamic = ["version"]
-description = "Upload and download files up to 4 GiB using your Telegram account."
+description = "Upload files up to 4,000 MiB and download files using your Telegram account."
 readme = "README.md"
 requires-python = ">=3.8,<3.15"
 license = "MIT"

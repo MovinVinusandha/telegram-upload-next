@@ -5,7 +5,7 @@ import os
 
 import mimetypes
 from io import FileIO, SEEK_SET
-from typing import Union, TYPE_CHECKING
+from typing import Optional, Union, TYPE_CHECKING
 
 import click
 from hachoir.metadata.metadata import RootMetadata
@@ -15,7 +15,7 @@ from telethon.tl.types import DocumentAttributeVideo, DocumentAttributeFilename
 from telegram_upload.caption_formatter import CaptionFormatter, FilePath
 from telegram_upload.exceptions import TelegramInvalidFile, ThumbError
 from telegram_upload.utils import scantree, truncate
-from telegram_upload.video import get_video_thumb, video_metadata
+from telegram_upload.video import get_audio_thumb, get_video_thumb, video_metadata
 
 mimetypes.init()
 
@@ -56,14 +56,16 @@ def get_file_attributes(file):
         if hasattr(metadata, '_MultipleMetadata__groups'):
             # Is mkv
             meta_groups = metadata._MultipleMetadata__groups
-        if metadata is not None and not metadata.has('width') and meta_groups:
-            video_meta = meta_groups[next(filter(lambda x: x.startswith('video'), meta_groups._key_list))]
-        if metadata is not None:
+        if meta_groups and not metadata_has(metadata, 'width'):
+            video_meta = next((meta_groups[key] for key in meta_groups._key_list if key.startswith('video')),
+                              metadata)
+        if (metadata is not None and metadata_has(metadata, 'duration')
+                and metadata_has(video_meta, 'width') and metadata_has(video_meta, 'height')):
             supports_streaming = isinstance(video_meta, MP4Metadata)
             attrs.append(DocumentAttributeVideo(
-                (0, metadata.get('duration').seconds)[metadata_has(metadata, 'duration')],
-                (0, video_meta.get('width'))[metadata_has(video_meta, 'width')],
-                (0, video_meta.get('height'))[metadata_has(video_meta, 'height')],
+                metadata.get('duration').seconds,
+                video_meta.get('width'),
+                video_meta.get('height'),
                 False,
                 supports_streaming,
             ))
@@ -71,8 +73,11 @@ def get_file_attributes(file):
 
 
 def get_file_thumb(file):
-    if get_file_mime(file) == 'video':
+    mime = get_file_mime(file)
+    if mime == 'video':
         return get_video_thumb(file)
+    if mime == 'audio':
+        return get_audio_thumb(file)
 
 
 class UploadFilesBase:
@@ -205,11 +210,16 @@ class File(FileIO):
 class SplitFile(File, FileIO):
     force_file = True
 
-    def __init__(self, client: 'TelegramManagerClient', file: Union[str, bytes, int], max_read_size: int, name: str):
-        super().__init__(client, file)
+    def __init__(self, client: 'TelegramManagerClient', file: Union[str, bytes, int], max_read_size: int, name: str,
+                 *, caption: Optional[str] = None, part_index: int = 0, part_count: Optional[int] = None,
+                 part_group=None):
+        super().__init__(client, file, caption=caption)
         self.max_read_size = max_read_size
         self.remaining_size = max_read_size
         self._name = name
+        self.part_index = part_index
+        self.part_count = part_count
+        self.part_group = part_group
 
     def read(self, size: int = -1) -> bytes:
         if size == -1:
@@ -247,8 +257,10 @@ class SplitFiles(LargeFilesBase):
         total_size = os.path.getsize(file)
         parts = math.ceil(total_size / self.client.max_file_size)
         zfill = int(math.log10(10)) + 1
+        part_group = object()
         for part in range(parts):
             size = total_size - (part * self.client.max_file_size) if part >= parts - 1 else self.client.max_file_size
-            splitted_file = SplitFile(self.client, file, size, '{}.{}'.format(file_name, str(part).zfill(zfill)))
+            splitted_file = SplitFile(self.client, file, size, '{}.{}'.format(file_name, str(part).zfill(zfill)),
+                                      caption=self.caption, part_index=part, part_count=parts, part_group=part_group)
             splitted_file.seek(self.client.max_file_size * part, split_seek=True)
             yield splitted_file

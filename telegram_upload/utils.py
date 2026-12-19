@@ -53,12 +53,12 @@ def async_to_sync(coro):
 
 async def aislice(iterator, limit):
     items = []
-    i = 0
+    if limit <= 0:
+        return items
     async for value in iterator:
-        if i > limit:
-            break
-        i += 1
         items.append(value)
+        if len(items) == limit:
+            break
     return items
 
 

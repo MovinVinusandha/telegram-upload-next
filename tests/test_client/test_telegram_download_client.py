@@ -1,12 +1,16 @@
+import asyncio
 import json
 import sys
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch, mock_open, Mock, MagicMock, call
 
 from telethon.tl.types import DocumentAttributeFilename
 
 from telegram_upload.client.telegram_download_client import TelegramDownloadClient
-from telegram_upload.exceptions import TelegramUploadNoSpaceError
+from telegram_upload.download_files import JoinDownloadSplitFiles
+from telegram_upload.exceptions import TelegramUploadNoSpaceError, TelegramUploadDataLoss
 
 CONFIG_DATA = {'api_hash': '', 'api_id': ''}
 
@@ -23,17 +27,58 @@ class TestTelegramDownloadClient(unittest.TestCase):
         mock_iter_messages.return_value = [
             MagicMock(**{"document": MagicMock()}),
             MagicMock(**{"document": MagicMock()}),
-            MagicMock(**{"document": None}),
+            MagicMock(document=None),
+            MagicMock(document=MagicMock()),
         ]
         self.client.iter_messages = mock_iter_messages
-        files = list(self.client.find_files(entity))
-        self.assertEqual(mock_iter_messages.return_value[0:2], files)
+        newest, newer, text_message, older = mock_iter_messages.return_value
+        self.assertEqual(list(self.client.find_files(entity)), [newest, newer])
+        self.assertEqual(list(self.client.find_files(entity, history=True)), [newest, newer, older])
+
+        mock_iter_messages.return_value = [text_message, older]
+        self.assertEqual(list(self.client.find_files(entity)), [])
+        self.assertEqual(list(self.client.find_files(entity, history=True)), [older])
 
     def test_download_files(self):
         m = Mock()
         m.document.attributes = [DocumentAttributeFilename('download.png')]
         m.size = 0
         self.client.download_files('foo', [m])
+
+    def test_delete_joined_parts_only_after_output_is_published(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        for collision in (False, True):
+            with self.subTest(collision=collision):
+                folder = Path(directory.name) / str(collision)
+                folder.mkdir()
+                output = folder / 'sample'
+                if collision:
+                    output.write_bytes(b'original')
+                messages = [Mock(document=Mock(size=1, attributes=[DocumentAttributeFilename(name)]))
+                            for name in ('sample.00', 'sample.01')]
+
+                def download(message, progress_callback):
+                    path = folder / message.document.attributes[0].file_name
+                    path.write_bytes(b'x')
+                    return str(path)
+
+                def delete(entity, downloaded_messages):
+                    self.assertEqual(output.read_bytes(), b'xx')
+                    self.assertEqual(downloaded_messages, messages)
+
+                self.client.download_media = Mock(side_effect=download)
+                self.client.delete_messages = Mock(side_effect=delete)
+                files = JoinDownloadSplitFiles(messages)
+                with patch('telegram_upload.download_files.os.getcwd', return_value=str(folder)):
+                    if collision:
+                        with self.assertRaises(TelegramUploadDataLoss):
+                            self.client.download_files('me', files, delete_on_success=True)
+                        self.client.delete_messages.assert_not_called()
+                        self.assertEqual(output.read_bytes(), b'original')
+                    else:
+                        self.client.download_files('me', files, delete_on_success=True)
+                        self.client.delete_messages.assert_called_once()
 
     def test_no_space_error(self):
         m = Mock()
@@ -64,6 +109,38 @@ class TestTelegramDownloadClient(unittest.TestCase):
             mock_input_location, part_size * 1024, None, None, file_size,
         )
         mock_wait.assert_called_once_with(mock_iter_download_chunk_tasks.return_value)
+
+    @patch('telegram_upload.client.telegram_download_client.PARALLEL_DOWNLOAD_BLOCKS', 2)
+    def test_publish_only_complete_download(self):
+        for outcome, existing in (('error', None), ('error', b'original'),
+                                  ('short', None), ('success', b'original')):
+            with self.subTest(outcome=outcome, existing=existing), TemporaryDirectory() as directory:
+                output = Path(directory) / 'download.bin'
+                if existing is not None:
+                    output.write_bytes(existing)
+
+                async def download_chunk(location, *, offset, **kwargs):
+                    if offset == 8192 and outcome == 'error':
+                        raise OSError('final chunk failed')
+                    yield b'x' * (1 if offset == 8192 and outcome == 'short' else 4096)
+
+                self.client._iter_download = download_chunk
+                download = self.client._download_file(None, output, file_size=12288, part_size_kb=4)
+                if outcome == 'error':
+                    with self.assertRaisesRegex(OSError, 'final chunk failed'):
+                        asyncio.run(download)
+                elif outcome == 'short':
+                    with self.assertRaises(TelegramUploadDataLoss):
+                        asyncio.run(download)
+                else:
+                    asyncio.run(download)
+
+                expected = b'x' * 12288 if outcome == 'success' else existing
+                if expected is None:
+                    self.assertEqual(list(Path(directory).iterdir()), [])
+                else:
+                    self.assertEqual(list(Path(directory).iterdir()), [output])
+                    self.assertEqual(output.read_bytes(), expected)
 
     @patch("telegram_upload.client.telegram_download_client.TelegramDownloadClient.loop")
     @patch("telegram_upload.client.telegram_download_client.TelegramDownloadClient._iter_download")
