@@ -8,7 +8,7 @@ from typing import Iterable
 import typing
 
 from more_itertools import grouper
-from telethon import TelegramClient, utils, helpers
+from telethon import hints, TelegramClient, utils, helpers
 from telethon.client.downloads import MIN_CHUNK_SIZE
 from telethon.crypto import AES
 
