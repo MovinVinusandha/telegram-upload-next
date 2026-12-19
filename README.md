@@ -61,4 +61,4 @@ Use `download` in place of `upload` to receive files. The files and configuratio
 
 ## Credits and license
 
-Nekmo and the [upstream contributors](https://github.com/Nekmo/telegram-upload/graphs/contributors) developed the original application using [Telethon](https://github.com/LonamiWebs/Telethon). See [AUTHORS.md](https://github.com/MovinVinusandha/telegram-upload-next/blob/main/AUTHORS.md) for contributor attribution and [LICENSE](https://github.com/MovinVinusandha/telegram-upload-next/blob/main/LICENSE) for the MIT license.
+Nekmo and the [upstream contributors](https://github.com/Nekmo/telegram-upload/graphs/contributors) developed the original application using [Telethon](https://github.com/LonamiWebs/Telethon). See [AUTHORS.md](AUTHORS.md) for contributor attribution and [LICENSE](LICENSE) for the MIT license.
