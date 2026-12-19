@@ -17,19 +17,23 @@ Database is locked
 Telegram-upload is already running, or an old process **has locked the session** (``telegram-upload.session``). Only one
 Telegram-upload session can be run at a time.
 
-**If you need to run Telegram-upload multiple times anyway**, you need to duplicate the session and config files:
-
-1. Copy the session file (``~/.config/telegram-upload.session``) to another path.
-2. Copy the configuration file (``~/.config/telegram-upload.json``) to another path.
-3. Edit this file and add the path to session file like this: ``{"api_id": 0, "api_hash":
-   "...", "session": "/path/to/telegram-upload.json"}``.
-4. Run using ``--config /path/to/telegram-upload.json``.
+For concurrent runs, give each process its own Telegram session. Copy the configuration file, set a different
+``session`` path inside each copy, and pass it with ``--config``. Sign in separately for each new session.
 
 If you are sure that Telegram-upload is not running, search for the process that is blocking the file::
 
     fuser ~/.config/telegram-upload.session
 
 As a last resort, you can restart your machine.
+
+Telegram session errors
+-----------------------
+If Telegram reports a revoked session or an unregistered authorization key, set a new ``session`` path in your
+configuration and sign in again. In Docker, put the new session under the mounted ``/config`` directory.
+
+If you see ``Server replied with a wrong session ID``, Telethon discarded a response intended for a different
+session. If transfers are affected, check for another process or machine sharing the session file and check your
+proxy settings. See the `Telethon FAQ <https://docs.telethon.dev/en/stable/quick-references/faq.html#what-does-server-replied-with-a-wrong-session-id-mean>`_.
 
 .. _troubleshooting_429_errors:
 

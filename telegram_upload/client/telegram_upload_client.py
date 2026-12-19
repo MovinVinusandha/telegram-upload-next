@@ -12,7 +12,7 @@ from telethon.tl import types, functions, TLRequest
 from telethon.utils import pack_bot_file_id
 
 from telegram_upload.client.progress_bar import get_progress_bar
-from telegram_upload.exceptions import TelegramUploadDataLoss, MissingFileError
+from telegram_upload.exceptions import SESSION_ERRORS, TelegramUploadDataLoss, MissingFileError
 from telegram_upload.upload_files import File, SplitFile, get_file_mime
 from telegram_upload.utils import grouper, async_to_sync, get_environment_integer
 
@@ -130,6 +130,8 @@ class TelegramUploadClient(TelegramClient):
             time.sleep(e.seconds)
             file.seek(start_position)
             message = self.send_one_file(entity, file, send_as_media, thumb, retries)
+        except SESSION_ERRORS:
+            raise
         except RPCError as e:
             if retries > 0:
                 click.echo(f'The file "{file.file_name}" could not be uploaded: {e}. Retrying...', err=True)

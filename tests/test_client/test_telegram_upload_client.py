@@ -2,7 +2,9 @@ import asyncio
 import builtins
 import json
 import os
+from contextlib import redirect_stderr
 from datetime import timedelta
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -10,10 +12,11 @@ from unittest.mock import patch, mock_open, Mock, MagicMock, call
 
 from hachoir.metadata.metadata import MultipleMetadata, RootMetadata
 from telethon import types
-from telethon.errors import FloodPremiumWaitError, FloodWaitError, RPCError
+from telethon.errors import AuthKeyUnregisteredError, FloodPremiumWaitError, FloodWaitError, RPCError, \
+    SessionRevokedError
 
 from telegram_upload.client.telegram_upload_client import TelegramUploadClient
-from telegram_upload.exceptions import TelegramUploadDataLoss, MissingFileError
+from telegram_upload.exceptions import TelegramUploadDataLoss, MissingFileError, catch
 from telegram_upload.upload_files import File, SplitFiles
 
 
@@ -210,6 +213,22 @@ class TestTelegramUploadClient(IsolatedAsyncioTestCase):
                 progress_callback=AnyArg(), attributes=[],
             )
             mock_remove.assert_called_once_with(self.upload_file_path)
+
+    def test_session_errors_stop_upload_with_login_guidance(self):
+        for error, reason in ((SessionRevokedError, 'revoked'), (AuthKeyUnregisteredError, 'unregistered')):
+            with self.subTest(error=error.__name__):
+                self.client.send_file.reset_mock()
+                self.client.send_file.side_effect = error(request=None)
+                file = File(Mock(max_caption_length=200), self.upload_file_path, thumbnail=False)
+
+                with redirect_stderr(StringIO()) as output, self.assertRaises(SystemExit) as result:
+                    catch(self.client.send_files)('me', [file], delete_on_success=True)
+
+                self.assertEqual(result.exception.code, 1)
+                self.assertIn(reason, output.getvalue())
+                self.assertIn('new session', output.getvalue())
+                self.client.send_file.assert_called_once()
+                self.assertTrue(os.path.exists(self.upload_file_path))
 
     @patch('telegram_upload.upload_files.video_metadata')
     def test_upload_with_incomplete_video_metadata(self, mock_metadata):
