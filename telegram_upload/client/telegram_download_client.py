@@ -13,8 +13,8 @@ from telethon import hints, TelegramClient, utils, helpers
 from telethon.client.downloads import MIN_CHUNK_SIZE
 from telethon.crypto import AES
 
-from telegram_upload.client.progress_bar import get_progress_bar
-from telegram_upload.download_files import DownloadFile
+from telegram_upload.transfer.progress import get_progress_bar
+from telegram_upload.transfer.download import DownloadFile
 from telegram_upload.exceptions import TelegramUploadDataLoss, TelegramUploadNoSpaceError
 from telegram_upload.utils import free_disk_usage, sizeof_fmt, get_environment_integer, grouper
 

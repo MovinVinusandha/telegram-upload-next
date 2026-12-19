@@ -9,7 +9,7 @@ from unittest.mock import patch, mock_open, Mock, MagicMock, call
 from telethon.tl.types import DocumentAttributeFilename
 
 from telegram_upload.client.telegram_download_client import TelegramDownloadClient
-from telegram_upload.download_files import JoinDownloadSplitFiles
+from telegram_upload.transfer.download import JoinDownloadSplitFiles
 from telegram_upload.exceptions import TelegramUploadNoSpaceError, TelegramUploadDataLoss
 
 CONFIG_DATA = {'api_hash': '', 'api_id': ''}
@@ -70,7 +70,7 @@ class TestTelegramDownloadClient(unittest.TestCase):
                 self.client.download_media = Mock(side_effect=download)
                 self.client.delete_messages = Mock(side_effect=delete)
                 files = JoinDownloadSplitFiles(messages)
-                with patch('telegram_upload.download_files.os.getcwd', return_value=str(folder)):
+                with patch('telegram_upload.transfer.download.os.getcwd', return_value=str(folder)):
                     if collision:
                         with self.assertRaises(TelegramUploadDataLoss):
                             self.client.download_files('me', files, delete_on_success=True)

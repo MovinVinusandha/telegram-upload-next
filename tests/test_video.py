@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
 from telegram_upload.exceptions import ThumbVideoError
-from telegram_upload.upload_files import get_file_thumb
+from telegram_upload.transfer.upload import get_file_thumb
 from telegram_upload.video import call_ffmpeg, get_video_size, get_video_thumb
 
 
