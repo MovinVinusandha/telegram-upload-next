@@ -2,12 +2,12 @@
 Usage
 #####
 
-.. click:: telegram_upload.management:upload
+.. click:: telegram_upload.cli.commands:upload
    :prog: telegram-upload
    :show-nested:
 
 
-.. click:: telegram_upload.management:download
+.. click:: telegram_upload.cli.commands:download
    :prog: telegram-download
    :show-nested:
 

@@ -145,7 +145,7 @@ class TestTelegramUploadClient(IsolatedAsyncioTestCase):
                 self.assertEqual(self.client._send_album_media.await_count, 2)
                 self.assertEqual(os.path.exists(self.upload_file_path), fail_first_part)
 
-    @patch('telegram_upload.management.default_config')
+    @patch('telegram_upload.cli.commands.default_config')
     def test_missing_file(self, m1):
         with self.assertRaises(MissingFileError):
             self.client.send_files('foo', [])
