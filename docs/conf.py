@@ -135,7 +135,7 @@ html_theme = os.environ.get('HTML_THEME', 'alabaster')
 # documentation.
 html_theme_options = {
     'logo': 'logo.png',
-    'description': 'Upload and download files to Telegram up to 4 GiB',
+    'description': 'Upload files up to 4,000 MiB and download files from Telegram',
 }
 
 

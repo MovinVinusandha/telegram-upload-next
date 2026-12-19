@@ -7,8 +7,8 @@ from telethon.errors import PhoneNumberInvalidError, UpdateAppToLoginError
 from telethon.network import ConnectionTcpMTProxyRandomizedIntermediate
 
 from telegram_upload.client import TelegramManagerClient
-from telegram_upload.client.telegram_manager_client import phone_match, parse_proxy_string, USER_MAX_FILE_SIZE, \
-    BOT_USER_MAX_FILE_SIZE, PREMIUM_USER_MAX_FILE_SIZE, USER_MAX_CAPTION_LENGTH, PREMIUM_USER_MAX_CAPTION_LENGTH
+from telegram_upload.client.telegram_manager_client import phone_match, parse_proxy_string, BOT_USER_MAX_FILE_SIZE, \
+    USER_MAX_CAPTION_LENGTH, PREMIUM_USER_MAX_CAPTION_LENGTH
 from telegram_upload.config import SESSION_FILE
 from telegram_upload.exceptions import TelegramProxyError, TelegramUploadError
 
@@ -113,7 +113,7 @@ class TestTelegramManagerClient(unittest.TestCase):
         with self.subTest("Test user max file size"):
             mock_me.premium = False
             mock_me.bot = False
-            self.assertEqual(TelegramManagerClient(MagicMock()).max_file_size, USER_MAX_FILE_SIZE)
+            self.assertEqual(TelegramManagerClient(MagicMock()).max_file_size, 2_097_152_000)
         with self.subTest("Test bot max file size"):
             mock_me.premium = False
             mock_me.bot = True
@@ -121,7 +121,7 @@ class TestTelegramManagerClient(unittest.TestCase):
         with self.subTest("Test premium user max file size"):
             mock_me.premium = True
             mock_me.bot = False
-            self.assertEqual(TelegramManagerClient(MagicMock()).max_file_size, PREMIUM_USER_MAX_FILE_SIZE)
+            self.assertEqual(TelegramManagerClient(MagicMock()).max_file_size, 4_194_304_000)
 
     @patch('builtins.open', mock_open(read_data=json.dumps(CONFIG_DATA)))
     @patch('telegram_upload.client.telegram_manager_client.TelegramManagerClient.__init__', return_value=None)

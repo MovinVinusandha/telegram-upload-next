@@ -2,7 +2,7 @@ import os
 import unittest
 from unittest.mock import patch, Mock, MagicMock
 
-from telegram_upload.client.telegram_manager_client import USER_MAX_FILE_SIZE
+from telegram_upload.client.telegram_manager_client import PREMIUM_USER_MAX_FILE_SIZE, USER_MAX_FILE_SIZE
 from telegram_upload.exceptions import TelegramInvalidFile
 from telegram_upload.upload_files import get_file_attributes, RecursiveFiles, NoDirectoriesFiles, NoLargeFiles, \
     SplitFiles, SplitFile
@@ -57,15 +57,17 @@ class TestNoDirectoriesFiles(unittest.TestCase):
 
 
 class TestNoLargeFiles(unittest.TestCase):
-    @patch('telegram_upload.upload_files.os.path.getsize', return_value=USER_MAX_FILE_SIZE - 1)
     @patch('telegram_upload.upload_files.File')
-    def test_small_file(self, m1, m2):
-        self.assertEqual(len(list(NoLargeFiles(MagicMock(max_file_size=USER_MAX_FILE_SIZE), ['foo']))), 1)
-
-    @patch('telegram_upload.upload_files.os.path.getsize', return_value=USER_MAX_FILE_SIZE + 1)
-    def test_big_file(self, m):
-        with self.assertRaises(TelegramInvalidFile):
-            next(NoLargeFiles(MagicMock(max_file_size=1024 ** 3), ['foo']))
+    @patch('telegram_upload.upload_files.os.path.getsize')
+    def test_upload_size_boundaries(self, mock_size, mock_file):
+        for limit in (USER_MAX_FILE_SIZE, PREMIUM_USER_MAX_FILE_SIZE):
+            with self.subTest(limit=limit):
+                client = Mock(max_file_size=limit)
+                mock_size.return_value = limit
+                self.assertEqual(list(NoLargeFiles(client, ['foo'])), [mock_file.return_value])
+                mock_size.return_value = limit + 1
+                with self.assertRaises(TelegramInvalidFile):
+                    list(NoLargeFiles(client, ['foo']))
 
 
 class TestSplitFile(unittest.TestCase):

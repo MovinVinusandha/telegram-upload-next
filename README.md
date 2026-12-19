@@ -1,6 +1,6 @@
 # telegram-upload-next
 
-Movin Vinusandha maintains telegram-upload-next as an independent fork of telegram-upload. It uses your personal Telegram account to upload and download files up to 4 GiB per file for Premium users and 2 GiB for free users. The Python import and command names are `telegram_upload`, `telegram-upload`, and `telegram-download`.
+Movin Vinusandha maintains telegram-upload-next as an independent fork of telegram-upload. It uses your personal Telegram account to upload and download files. The per-file upload limit is 4,000 MiB for Premium users and 2,000 MiB for free users. The Python import and command names are `telegram_upload`, `telegram-upload`, and `telegram-download`.
 
 ## Prerequisites
 

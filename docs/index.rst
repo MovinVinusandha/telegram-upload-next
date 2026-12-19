@@ -1,6 +1,7 @@
 telegram-upload-next documentation
 ==================================
-Telegram-upload uses your personal Telegram account to upload and download files up to 4 GiB (2 GiB for free users).
+Telegram-upload uses your personal Telegram account to upload and download files.
+The per-file upload limit is 4,000 MiB for Premium users and 2,000 MiB for free users.
 Movin Vinusandha maintains telegram-upload-next as an independent fork of telegram-upload.
 
 
