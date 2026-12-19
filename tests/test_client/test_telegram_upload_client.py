@@ -3,9 +3,7 @@ import builtins
 import json
 import os
 from pathlib import Path
-import sys
 from tempfile import TemporaryDirectory
-import unittest
 
 from unittest.mock import patch, mock_open, Mock, MagicMock, call
 
@@ -218,23 +216,46 @@ class TestTelegramUploadClient(IsolatedAsyncioTestCase):
         with self.assertRaises(TelegramUploadDataLoss):
             self.client.send_files('foo', [file])
 
-    @patch('telegram_upload.client.telegram_upload_client.utils')
-    @unittest.skipIf(sys.version_info < (3, 8), "TypeError: Cannot cast AsyncMock to any kind of InputMedia.")
-    async def test_send_media(self, mock_utils: MagicMock):
-        mock_client = MagicMock(max_caption_length=200)
-        mock_utils.get_appropriated_part_size.return_value = 512
-        self.client.get_input_entity = AsyncMock()
-        self.client._log = AsyncMock()
-        self.client._call = AsyncMock()
-        self.client._sender = MagicMock()
-        entity = 'entity'
-        mock_progress = MagicMock()
-        file = File(mock_client, self.upload_file_path)
-        with patch('telegram_upload.client.telegram_upload_client.isinstance', return_value=True), \
-                self.subTest("Test photo"):
-            await self.client._send_media(entity, file, mock_progress)
-        isinstance_result = {types.InputMediaUploadedPhoto: False, types.InputMediaUploadedDocument: True}
-        with patch('telegram_upload.client.telegram_upload_client.isinstance',
-                   side_effect=lambda obj, target: isinstance_result.get(target, isinstance(obj, target))), \
-                self.subTest("Test Document"):
-            await self.client._send_media(entity, file, mock_progress)
+    def test_album_uses_file_options(self):
+        thumbnail = Path(self.upload_file_path).with_name('preview.jpg')
+        thumbnail.write_bytes(b'preview')
+        self.client.get_input_entity = AsyncMock(return_value=types.InputPeerSelf())
+        self.client.parse_mode = 'md'
+        self.client.upload_file = AsyncMock(return_value=types.InputFile(1, 1, 'file', ''))
+        self.client._sender = Mock()
+        self.client._get_response_message = Mock(return_value=[Mock()])
+
+        cases = (
+            ('photo.jpg', False, False, '**{file.name}**', 'photo.jpg', types.InputMediaUploadedPhoto),
+            ('video.mp4', False, str(thumbnail), 'Video', 'Video', types.InputMediaUploadedDocument),
+            ('photo.jpg', True, False, '', '', types.InputMediaUploadedDocument),
+        )
+        for name, force_file, thumb, caption, expected_caption, media_type in cases:
+            with self.subTest(name=name, force_file=force_file):
+                path = Path(self.upload_file_path).with_name(name)
+                path.write_bytes(b'media')
+                self.client.upload_file.reset_mock()
+                self.client._call = AsyncMock(side_effect=[
+                    Mock(photo=types.InputPhoto(1, 2, b''), document=types.InputDocument(1, 2, b'')),
+                    Mock(),
+                ])
+                file = File(Mock(max_caption_length=200), str(path), force_file=force_file,
+                            thumbnail=thumb, caption=caption)
+                with patch('telethon.utils._get_metadata', return_value=None):
+                    self.client.send_files_as_album('me', [file])
+
+                upload_request, album_request = [args.args[1] for args in self.client._call.await_args_list]
+                self.assertIsInstance(upload_request.media, media_type)
+                item, = album_request.multi_media
+                input_type = (types.InputMediaPhoto if media_type is types.InputMediaUploadedPhoto
+                              else types.InputMediaDocument)
+                self.assertIsInstance(item.media, input_type)
+                self.assertEqual(item.message, expected_caption)
+                if caption.startswith('**'):
+                    self.assertEqual(item.entities, [types.MessageEntityBold(0, len(expected_caption))])
+                if thumb:
+                    self.assertEqual(upload_request.media.thumb, self.client.upload_file.return_value)
+                    self.assertEqual(self.client.upload_file.await_args.args[0], str(thumbnail))
+                    self.assertTrue(thumbnail.exists())
+                else:
+                    self.client.upload_file.assert_awaited_once()
