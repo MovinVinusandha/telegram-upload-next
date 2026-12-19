@@ -1,5 +1,7 @@
 import unittest
-from unittest.mock import patch
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import Mock, patch
 
 from telegram_upload.exceptions import ThumbVideoError
 from telegram_upload.video import call_ffmpeg, get_video_size, get_video_thumb
@@ -28,8 +30,29 @@ class TestGetVideoThumb(unittest.TestCase):
     @patch('telegram_upload.video.video_metadata')
     @patch('telegram_upload.video.get_video_size', return_value=[1920, 1080])
     @patch('telegram_upload.video.call_ffmpeg')
-    def test_video_thumb(self, m1, m2, m3):
-        get_video_thumb('foo')
+    def test_video_thumb(self, ffmpeg, _, metadata):
+        metadata.return_value.has.return_value = False
+        with TemporaryDirectory() as directory:
+            for oversized in (False, True):
+                with self.subTest(oversized=oversized):
+                    output = Path(directory) / f'preview-{oversized}.jpg'
+                    ffmpeg.reset_mock()
+
+                    def encode(args):
+                        self.assertFalse(output.exists())
+                        size = 21_000 if oversized and 'scale=320:-1:flags=lanczos' in args else 9_000
+                        output.write_bytes(b'x' * size)
+                        return Mock(returncode=0)
+
+                    ffmpeg.side_effect = encode
+                    self.assertEqual(get_video_thumb('foo', str(output)), str(output))
+                    commands = [call.args[0] for call in ffmpeg.call_args_list]
+                    expected = [('scale=320:-1:flags=lanczos', '3')]
+                    if oversized:
+                        expected.append(('scale=200:-1:flags=lanczos', '5'))
+                    self.assertEqual([(args[args.index('-filter:v') + 1], args[args.index('-q:v') + 1])
+                                      for args in commands], expected)
+                    self.assertEqual(output.stat().st_size, 9_000)
 
     @patch('telegram_upload.video.video_metadata')
     def test_no_ratio(self, m):
