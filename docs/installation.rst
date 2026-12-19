@@ -5,22 +5,28 @@ Installation
 Install from the fork
 ---------------------
 
+The fork supports CPython 3.8 through 3.14. Python 3.14 is the default
+for development.
+
 Install `uv <https://docs.astral.sh/uv/getting-started/installation/>`_,
 then clone the repository and sync dependencies::
 
     git clone https://github.com/MovinVinusandha/telegram-upload-next.git
     cd telegram-upload-next
-    uv sync --locked --python 3.11
+    uv python install 3.14
+    uv sync --locked
     uv run telegram-upload --help
     uv run telegram-download --help
 
-Use ``uv sync --locked --no-dev --python 3.11`` for a runtime-only environment.
+Use ``uv sync --locked --no-dev`` for a runtime-only environment.
+Pass ``--python VERSION`` to use another supported Python version.
 Use ``uv build`` to create a wheel and source distribution locally.
 
 Docker
 ------
 
-Build the image locally and mount directories for your files and configuration::
+The image uses Python 3.14 and includes FFmpeg. Build it locally and mount
+directories for your files and configuration::
 
     docker build -t telegram-upload-next .
     mkdir -p config

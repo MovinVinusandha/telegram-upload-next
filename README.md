@@ -4,7 +4,7 @@ Movin Vinusandha maintains telegram-upload-next as an independent fork of telegr
 
 ## Prerequisites
 
-- Python 3.8–3.11. Use Python 3.11 for local development.
+- CPython 3.8 through 3.14. Use Python 3.14 for local development.
 - [uv](https://docs.astral.sh/uv/getting-started/installation/) for dependency management. On macOS and Linux, run `curl -LsSf https://astral.sh/uv/install.sh | sh`. On Windows, follow the linked installation instructions.
 - FFmpeg on your PATH if you want video thumbnails.
 - A personal Telegram account and an application API ID and hash from [my.telegram.org](https://my.telegram.org/) for transfers.
@@ -14,11 +14,11 @@ Movin Vinusandha maintains telegram-upload-next as an independent fork of telegr
 ```sh
 git clone https://github.com/MovinVinusandha/telegram-upload-next.git
 cd telegram-upload-next
-uv python install 3.11
-uv sync --locked --python 3.11
+uv python install 3.14
+uv sync --locked
 ```
 
-Use `uv sync --locked --no-dev --python 3.11` for a runtime-only environment.
+The `.python-version` file sets the default development version. Use `uv sync --locked --no-dev` for a runtime-only environment.
 
 ## Upload and download
 
@@ -47,7 +47,16 @@ uv build
 
 Run `uv run ruff format <changed-files>` to format the files you edit. The wheel and source distribution are written to `dist/`. To build the Sphinx documentation, run `uv run --group docs sphinx-build -b html docs docs/_build/html`.
 
+To check compatibility on another supported version, install it with uv and select it explicitly.
+
+```sh
+uv python install 3.12
+uv run --locked --python 3.12 pytest
+```
+
 ## Docker
+
+The Docker image uses Python 3.14 and includes FFmpeg.
 
 ```sh
 docker build -t telegram-upload-next .
