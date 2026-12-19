@@ -27,11 +27,11 @@ PARALLEL_DOWNLOAD_BLOCKS = get_environment_integer('TELEGRAM_UPLOAD_PARALLEL_DOW
 
 
 class TelegramDownloadClient(TelegramClient):
-    def find_files(self, entity):
+    def find_files(self, entity, *, history=False):
         for message in self.iter_messages(entity):
             if message.document:
                 yield message
-            else:
+            elif not history:
                 break
 
     async def iter_files(self, entity):

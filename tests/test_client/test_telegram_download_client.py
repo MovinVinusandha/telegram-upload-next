@@ -27,11 +27,17 @@ class TestTelegramDownloadClient(unittest.TestCase):
         mock_iter_messages.return_value = [
             MagicMock(**{"document": MagicMock()}),
             MagicMock(**{"document": MagicMock()}),
-            MagicMock(**{"document": None}),
+            MagicMock(document=None),
+            MagicMock(document=MagicMock()),
         ]
         self.client.iter_messages = mock_iter_messages
-        files = list(self.client.find_files(entity))
-        self.assertEqual(mock_iter_messages.return_value[0:2], files)
+        newest, newer, text_message, older = mock_iter_messages.return_value
+        self.assertEqual(list(self.client.find_files(entity)), [newest, newer])
+        self.assertEqual(list(self.client.find_files(entity, history=True)), [newest, newer, older])
+
+        mock_iter_messages.return_value = [text_message, older]
+        self.assertEqual(list(self.client.find_files(entity)), [])
+        self.assertEqual(list(self.client.find_files(entity, history=True)), [older])
 
     def test_download_files(self):
         m = Mock()

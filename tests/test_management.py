@@ -53,9 +53,20 @@ class TestUpload(unittest.TestCase):
 class TestDownload(unittest.TestCase):
     @patch('telegram_upload.management.default_config')
     @patch('telegram_upload.management.TelegramManagerClient')
-    def test_download(self, m1, m2):
-        runner = CliRunner()
-        result = runner.invoke(download, [])
-        self.assertEqual(result.exit_code, 0)
-        m1.assert_called_once()
-        m1.return_value.download_files.assert_called_once()
+    def test_download(self, mock_client, _):
+        client = mock_client.return_value
+        cases = (([], 'me', False), (['--from', 'chat', '--history'], 'chat', True))
+        for args, entity, history in cases:
+            with self.subTest(args=args):
+                mock_client.reset_mock()
+                result = CliRunner().invoke(download, args)
+                self.assertEqual(result.exit_code, 0, result.output)
+                client.find_files.assert_called_once_with(entity, history=history)
+                client.download_files.assert_called_once()
+
+    @patch('telegram_upload.management.TelegramManagerClient')
+    def test_history_and_interactive_are_mutually_exclusive(self, mock_client):
+        result = CliRunner().invoke(download, ['--interactive', '--history'])
+        self.assertEqual(result.exit_code, 2)
+        self.assertIn('mutually exclusive', result.output)
+        mock_client.assert_not_called()
