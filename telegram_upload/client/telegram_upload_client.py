@@ -110,6 +110,7 @@ class TelegramUploadClient(TelegramClient):
     def send_one_file(self, entity, file: File, send_as_media: bool = False, thumb: Optional[str] = None,
                       retries=RETRIES):
         message = None
+        start_position = file.tell()
         progress, bar = get_progress_bar('Uploading', file.file_name, file.file_size)
 
         try:
@@ -124,10 +125,12 @@ class TelegramUploadClient(TelegramClient):
         except FloodWaitError as e:
             click.echo(f'{e}. Waiting for {e.seconds} seconds.', err=True)
             time.sleep(e.seconds)
+            file.seek(start_position)
             message = self.send_one_file(entity, file, send_as_media, thumb, retries)
         except RPCError as e:
             if retries > 0:
                 click.echo(f'The file "{file.file_name}" could not be uploaded: {e}. Retrying...', err=True)
+                file.seek(start_position)
                 message = self.send_one_file(entity, file, send_as_media, thumb, retries - 1)
             else:
                 click.echo(f'The file "{file.file_name}" could not be uploaded: {e}. It will not be retried.', err=True)
@@ -310,55 +313,65 @@ class TelegramUploadClient(TelegramClient):
             hash_md5 = hashlib.md5()
 
             part_count = (file_size + part_size - 1) // part_size
+            if not part_count:
+                raise ValueError('Cannot upload an empty file.')
             self._log[__name__].info('Uploading file of %d bytes in %d chunks of %d',
                                     file_size, part_count, part_size)
 
             pos = 0
-            for part_index in range(part_count):
-                # Read the file by in chunks of size part_size
-                part = await helpers._maybe_await(stream.read(part_size))
+            pending = set()
+            semaphore = self.upload_semaphore
+            try:
+                for part_index in range(part_count):
+                    # Read the file by in chunks of size part_size
+                    part = await helpers._maybe_await(stream.read(part_size))
 
-                if not isinstance(part, bytes):
-                    raise TypeError(
-                        'file descriptor returned {}, not bytes (you must '
-                        'open the file in bytes mode)'.format(type(part)))
+                    if not isinstance(part, bytes):
+                        raise TypeError(
+                            'file descriptor returned {}, not bytes (you must '
+                            'open the file in bytes mode)'.format(type(part)))
 
-                # `file_size` could be wrong in which case `part` may not be
-                # `part_size` before reaching the end.
-                if len(part) != part_size and part_index < part_count - 1:
-                    raise ValueError(
-                        'read less than {} before reaching the end; either '
-                        '`file_size` or `read` are wrong'.format(part_size))
+                    # `file_size` could be wrong in which case `part` may not be
+                    # `part_size` before reaching the end.
+                    if len(part) != part_size and part_index < part_count - 1:
+                        raise ValueError(
+                            'read less than {} before reaching the end; either '
+                            '`file_size` or `read` are wrong'.format(part_size))
 
-                pos += len(part)
+                    pos += len(part)
 
-                # Encryption part if needed
-                if key and iv:
-                    part = AES.encrypt_ige(part, key, iv)
+                    # Encryption part if needed
+                    if key and iv:
+                        part = AES.encrypt_ige(part, key, iv)
 
-                if not is_big:
-                    # Bit odd that MD5 is only needed for small files and not
-                    # big ones with more chance for corruption, but that's
-                    # what Telegram wants.
-                    hash_md5.update(part)
+                    if not is_big:
+                        # Bit odd that MD5 is only needed for small files and not
+                        # big ones with more chance for corruption, but that's
+                        # what Telegram wants.
+                        hash_md5.update(part)
 
-                # The SavePartRequest is different depending on whether
-                # the file is too large or not (over or less than 10MB)
-                if is_big:
-                    request = functions.upload.SaveBigFilePartRequest(
-                        file_id, part_index, part_count, part)
-                else:
-                    request = functions.upload.SaveFilePartRequest(
-                        file_id, part_index, part)
-                await self.upload_semaphore.acquire()
-                self.loop.create_task(
-                    self._send_file_part(request, part_index, part_count, pos, file_size, progress_callback),
-                    name=f"telegram-upload-file-{part_index}"
-                )
-            # Wait for all tasks to finish
-            await asyncio.wait([
-                task for task in asyncio.all_tasks() if task.get_name().startswith("telegram-upload-file-")
-            ])
+                    # The SavePartRequest is different depending on whether
+                    # the file is too large or not (over or less than 10MB)
+                    if is_big:
+                        request = functions.upload.SaveBigFilePartRequest(
+                            file_id, part_index, part_count, part)
+                    else:
+                        request = functions.upload.SaveFilePartRequest(
+                            file_id, part_index, part)
+                    await semaphore.acquire()
+                    task = self.loop.create_task(
+                        self._send_file_part(request, part_index, part_count, pos, file_size, progress_callback)
+                    )
+                    task.add_done_callback(lambda _: semaphore.release())
+                    pending.add(task)
+                    if len(pending) >= self.parallel_upload_blocks:
+                        done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+                        await asyncio.gather(*done)
+                await asyncio.gather(*pending)
+            finally:
+                for task in pending:
+                    task.cancel()
+                await asyncio.gather(*pending, return_exceptions=True)
         if is_big:
             return types.InputFileBig(file_id, part_count, file_name)
         else:
@@ -371,8 +384,7 @@ class TelegramUploadClient(TelegramClient):
     async def _send_file_part(self, request: TLRequest, part_index: int, part_count: int, pos: int, file_size: int,
                               progress_callback: Optional['hints.ProgressCallback'] = None, retry: int = 0) -> None:
         """
-        Submit the file request part to Telegram. This method waits for the request to be executed, logs the upload,
-        and releases the semaphore to allow further uploading.
+        Submit the file request part to Telegram and report progress on success.
 
         :param request: SaveBigFilePartRequest or SaveFilePartRequest. This request will be awaited.
         :param part_index: Part index as integer. Used in logging.
@@ -394,8 +406,6 @@ class TelegramUploadClient(TelegramClient):
         except ConnectionError:
             # Retry to send the file part
             click.echo('Detected connection error. Retrying...', err=True)
-        else:
-            self.upload_semaphore.release()
         if result is None and retry < MAX_RECONNECT_RETRIES:
             # An error occurred, retry
             await asyncio.sleep(max(MIN_RECONNECT_WAIT, retry * MIN_RECONNECT_WAIT))

@@ -1,3 +1,4 @@
+import asyncio
 import builtins
 import json
 import os
@@ -9,7 +10,7 @@ import unittest
 from unittest.mock import patch, mock_open, Mock, MagicMock, call
 
 from telethon import types
-from telethon.errors import FloodWaitError, RPCError
+from telethon.errors import FloodPremiumWaitError, FloodWaitError, RPCError
 
 from telegram_upload.client.telegram_upload_client import TelegramUploadClient
 from telegram_upload.exceptions import TelegramUploadDataLoss, MissingFileError
@@ -56,6 +57,21 @@ class TestTelegramUploadClient(IsolatedAsyncioTestCase):
             call(mock_destinations[0], [mock_message]),
             call(mock_destinations[1], [mock_message]),
         ])
+
+    async def test_failed_upload_part_releases_slot(self):
+        self.client.parallel_upload_blocks = 1
+        self.client.upload_semaphore = asyncio.Semaphore(1)
+        self.client._log = MagicMock()
+        self.client._sender = Mock()
+        self.client._call = AsyncMock(side_effect=[FloodPremiumWaitError(None, 3), True, True])
+        data = b'x' * 2048
+
+        with self.assertRaises(FloodPremiumWaitError):
+            await asyncio.wait_for(self.client.upload_file(data, part_size_kb=1), timeout=1)
+        self.assertEqual(self.client._call.await_count, 1)
+
+        result = await asyncio.wait_for(self.client.upload_file(data, part_size_kb=1), timeout=1)
+        self.assertEqual(result.parts, 2)
 
     async def test_send_album_media(self):
         self.client.get_input_entity = AsyncMock()
@@ -152,12 +168,15 @@ class TestTelegramUploadClient(IsolatedAsyncioTestCase):
             self.client._send_file_message.assert_has_calls([call(entity, file, None, AnyArg())] * 2)
             mock_sleep.assert_called_once_with(wait)
         with self.subTest("Test send one file with rpcError"):
-            self.client._send_file_message = MagicMock()
-            self.client._send_file_message.side_effect = [RPCError(None, "")] * 4
+            def fail_after_read(entity, file, thumb, progress):
+                self.assertEqual(file.read(1), b't')
+                raise RPCError(None, "")
+
+            self.client._send_file_message = MagicMock(side_effect=fail_after_read)
             entity = 'foo'
             file = File(MagicMock(), self.upload_file_path)
             self.client.send_one_file(entity, file, False, None, 3)
-            self.client._send_file_message.assert_has_calls([call(entity, file, None, AnyArg())] * 3)
+            self.client._send_file_message.assert_has_calls([call(entity, file, None, AnyArg())] * 4)
 
     def test_send_files(self):
         with self.subTest("Test send files"):
