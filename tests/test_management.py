@@ -44,6 +44,21 @@ class TestUpload(unittest.TestCase):
         mock_client.return_value.send_files.assert_called_once()
 
     @patch('telegram_upload.management.TelegramManagerClient')
+    def test_upload_preserves_multiline_caption(self, mock_client):
+        client = mock_client.return_value
+        client.max_file_size = 1024 * 1024
+        client.max_caption_length = 200
+        path = os.path.join(directory, 'test_management.py')
+        for line_break in ('\n', '\r\n'):
+            with self.subTest(line_break=line_break):
+                caption = f'Caption {{file.name}}{line_break}#tags'
+                result = CliRunner().invoke(upload, ['--config', 'config.json', '--caption', caption, path])
+                self.assertEqual(result.exit_code, 0, result.output)
+                file, = client.send_files.call_args.args[1]
+                with file:
+                    self.assertEqual(file.file_caption, f'Caption test_management.py{line_break}#tags')
+
+    @patch('telegram_upload.management.TelegramManagerClient')
     def test_upload_expands_quoted_wildcards(self, mock_client):
         uploaded = []
 
