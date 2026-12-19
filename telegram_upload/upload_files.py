@@ -15,7 +15,7 @@ from telethon.tl.types import DocumentAttributeVideo, DocumentAttributeFilename
 from telegram_upload.caption_formatter import CaptionFormatter, FilePath
 from telegram_upload.exceptions import TelegramInvalidFile, ThumbError
 from telegram_upload.utils import scantree, truncate
-from telegram_upload.video import get_video_thumb, video_metadata
+from telegram_upload.video import get_audio_thumb, get_video_thumb, video_metadata
 
 mimetypes.init()
 
@@ -73,8 +73,11 @@ def get_file_attributes(file):
 
 
 def get_file_thumb(file):
-    if get_file_mime(file) == 'video':
+    mime = get_file_mime(file)
+    if mime == 'video':
         return get_video_thumb(file)
+    if mime == 'audio':
+        return get_audio_thumb(file)
 
 
 class UploadFilesBase:

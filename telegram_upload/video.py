@@ -22,7 +22,7 @@ def call_ffmpeg(args):
     try:
         return subprocess.Popen([get_ffmpeg_command()] + args, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except FileNotFoundError:
-        raise ThumbVideoError('ffmpeg command is not available. Thumbnails for videos are not available!')
+        raise ThumbVideoError('FFmpeg is not available. Thumbnail generation is unavailable.')
 
 
 def get_ffmpeg_command():
@@ -44,7 +44,6 @@ def get_video_size(file):
 
 
 def get_video_thumb(file, output=None, size=320):
-    output = output or tempfile.NamedTemporaryFile(suffix='.jpg').name
     metadata = video_metadata(file)
     if metadata is None:
         return
@@ -52,13 +51,23 @@ def get_video_thumb(file, output=None, size=320):
     ratio = get_video_size(file)
     if ratio is None:
         raise ThumbVideoError('Video ratio is not available.')
+    scale = '{edge}:-1' if ratio[0] > ratio[1] else '-1:{edge}'
+    return _render_thumbnail(['-ss', str(int(duration / 2)), '-i', file], scale, size, output)
+
+
+def get_audio_thumb(file):
+    # FFmpeg exposes embedded cover art as a video stream. Exclude ordinary video streams.
+    return _render_thumbnail(['-i', file, '-map', '0:v:0', '-map', '-0:V?'],
+                             '{edge}:{edge}:force_original_aspect_ratio=decrease')
+
+
+def _render_thumbnail(args, scale, size=320, output=None):
+    output = output or tempfile.NamedTemporaryFile(suffix='.jpg').name
     fallback_size = min(size, 200)
     for edge, quality in ((size, '3'), (fallback_size, '5')):
-        width, height = (edge, -1) if ratio[0] > ratio[1] else (-1, edge)
         p = call_ffmpeg([
-            '-ss', str(int(duration / 2)),
-            '-i', file,
-            '-filter:v', f'scale={width}:{height}:flags=lanczos',
+            *args,
+            '-filter:v', f'scale={scale.format(edge=edge)}:flags=lanczos',
             '-q:v', quality,
             '-vframes:v', '1',
             output,

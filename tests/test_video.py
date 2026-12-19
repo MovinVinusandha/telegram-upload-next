@@ -4,6 +4,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
 from telegram_upload.exceptions import ThumbVideoError
+from telegram_upload.upload_files import get_file_thumb
 from telegram_upload.video import call_ffmpeg, get_video_size, get_video_thumb
 
 
@@ -58,3 +59,25 @@ class TestGetVideoThumb(unittest.TestCase):
     def test_no_ratio(self, m):
         with self.assertRaises(ThumbVideoError):
             get_video_thumb('foo')
+
+
+class TestAudioThumb(unittest.TestCase):
+    @patch('telegram_upload.video.call_ffmpeg')
+    def test_only_embedded_artwork_is_used(self, ffmpeg):
+        def extract(args):
+            self.assertEqual(args[:6], ['-i', 'covered.mp3', '-map', '0:v:0', '-map', '-0:V?'])
+            output = Path(args[-1])
+            output.write_bytes(b'cover')
+            self.addCleanup(output.unlink, missing_ok=True)
+            return Mock(returncode=0)
+
+        ffmpeg.side_effect = extract
+        thumbnail = get_file_thumb('covered.mp3')
+        self.assertIsNotNone(thumbnail)
+        self.assertEqual(Path(thumbnail).read_bytes(), b'cover')
+        ffmpeg.assert_called_once()
+
+        ffmpeg.side_effect = None
+        ffmpeg.return_value = Mock(returncode=1)
+        self.assertIsNone(get_file_thumb('no-cover.mp3'))
+        self.assertEqual(ffmpeg.call_count, 2)
