@@ -1,9 +1,7 @@
 import datetime
+import mimetypes
 import math
 import os
-
-
-import mimetypes
 from io import FileIO, SEEK_SET
 from typing import Optional, Union, TYPE_CHECKING
 
@@ -14,8 +12,9 @@ from telethon.tl.types import DocumentAttributeVideo, DocumentAttributeFilename
 
 from telegram_upload.transfer.captions import CaptionFormatter, FilePath
 from telegram_upload.exceptions import TelegramInvalidFile, ThumbError
+from telegram_upload.media.processing import get_file_mime as get_file_mime, get_file_thumb as get_file_thumb
+from telegram_upload.media.processing import video_metadata
 from telegram_upload.utils import scantree, truncate
-from telegram_upload.video import get_audio_thumb, get_video_thumb, video_metadata
 
 mimetypes.init()
 
@@ -33,10 +32,6 @@ def is_valid_file(file, error_logger=None):
     if error_message and error_logger is not None:
         error_logger(error_message)
     return error_message is None
-
-
-def get_file_mime(file):
-    return (mimetypes.guess_type(file)[0] or ('')).split('/')[0]
 
 
 def metadata_has(metadata: RootMetadata, key: str):
@@ -70,14 +65,6 @@ def get_file_attributes(file):
                 supports_streaming,
             ))
     return attrs
-
-
-def get_file_thumb(file):
-    mime = get_file_mime(file)
-    if mime == 'video':
-        return get_video_thumb(file)
-    if mime == 'audio':
-        return get_audio_thumb(file)
 
 
 class UploadFilesBase:
