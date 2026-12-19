@@ -7,7 +7,6 @@ from typing import Iterable
 
 import typing
 
-from more_itertools import grouper
 from telethon import hints, TelegramClient, utils, helpers
 from telethon.client.downloads import MIN_CHUNK_SIZE
 from telethon.crypto import AES
@@ -15,7 +14,7 @@ from telethon.crypto import AES
 from telegram_upload.client.progress_bar import get_progress_bar
 from telegram_upload.download_files import DownloadFile
 from telegram_upload.exceptions import TelegramUploadNoSpaceError
-from telegram_upload.utils import free_disk_usage, sizeof_fmt, get_environment_integer
+from telegram_upload.utils import free_disk_usage, sizeof_fmt, get_environment_integer, grouper
 
 
 if sys.version_info < (3, 10):
@@ -97,10 +96,9 @@ class TelegramDownloadClient(TelegramClient):
         try:
             # The speed of this code can be improved. 10 requests are made in parallel, but it waits for all 10 to
             # finish before launching another 10.
-            for tasks in grouper(self._iter_download_chunk_tasks(input_location, part_size, dc_id, msg_data, file_size),
-                                 PARALLEL_DOWNLOAD_BLOCKS):
-                tasks = list(filter(bool, tasks))
-                await asyncio.wait(tasks)
+            download_tasks = self._iter_download_chunk_tasks(input_location, part_size, dc_id, msg_data, file_size)
+            for tasks in grouper(PARALLEL_DOWNLOAD_BLOCKS, download_tasks):
+                await asyncio.wait(list(tasks))
                 chunk = b''.join(filter(bool, [task.result() for task in tasks]))
                 if not chunk:
                     break

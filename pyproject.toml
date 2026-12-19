@@ -30,7 +30,6 @@ dependencies = [
     "hachoir",
     "prompt_toolkit>=3.0.52",
     "pysocks",
-    "more-itertools",
 ]
 
 [project.optional-dependencies]
