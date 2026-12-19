@@ -48,7 +48,7 @@ class IterableDialogList:
                 if self._selected_index + 1 >= len(self.values):
                     self.values.extend(await aislice(values, PAGE_SIZE))
                 self._selected_index = min(len(self.values) - 1, self._selected_index + 1)
-            asyncio.get_event_loop().create_task(async_handler(handler, event))
+            asyncio.create_task(async_handler(handler, event))
 
         @kb.add("pageup")
         def _pageup(event: KeyPressEvent) -> None:
@@ -69,7 +69,7 @@ class IterableDialogList:
                         len(self.values) - 1,
                         self._selected_index + len(w.render_info.displayed_lines),
                     )
-            asyncio.get_event_loop().create_task(async_handler(handler, event))
+            asyncio.create_task(async_handler(handler, event))
 
         @kb.add("enter")
         def _enter(event: KeyPressEvent) -> None:

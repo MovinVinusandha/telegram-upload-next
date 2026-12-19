@@ -285,6 +285,9 @@ class FileMixin:
 
     @cached_property
     def suffixes(self) -> str:
+        # Keep caption output stable across pathlib’s treatment of a trailing dot.
+        if self.name.endswith("."):
+            return ""
         return "".join(super().suffixes)
 
     @property
@@ -299,12 +302,9 @@ class FileMixin:
 class FilePath(FileMixin, Path):
     def __new__(cls, *args, **kwargs):
         if cls is FilePath:
-            cls = WindowsFilePath if os.name == 'nt' else PosixFilePath
-        self = cls._from_parts(args)
-        if not self._flavour.is_supported:
-            raise NotImplementedError("cannot instantiate %r on your system"
-                                      % (cls.__name__,))
-        return self
+            path_type = WindowsFilePath if os.name == 'nt' else PosixFilePath
+            return path_type(*args, **kwargs)
+        return super().__new__(cls, *args, **kwargs)
 
 
 class WindowsFilePath(FileMixin, WindowsPath):

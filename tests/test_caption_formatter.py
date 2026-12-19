@@ -201,6 +201,15 @@ class TestFilePath(unittest.TestCase):
         """Set up the test case."""
         self.file_path = FilePath("file.txt")
 
+    def test_path_parts_preserve_caption_properties(self):
+        path = FilePath(Path("media"), "file.tar.gz")
+        relative = path.relative_to("media")
+        self.assertIsInstance(path, type(Path()))
+        self.assertIs(type(relative), type(path))
+        self.assertEqual(relative.name, "file.tar.gz")
+        self.assertEqual(relative.suffixes, ".tar.gz")
+        self.assertEqual(FilePath("file.tar.gz.").suffixes, "")
+
     @patch("builtins.open")
     def test_calculate_hash(self, mock_open: MagicMock):
         """Test the calculate_hash method."""

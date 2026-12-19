@@ -1,7 +1,9 @@
+import asyncio
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch, Mock
 
-from telegram_upload.utils import sizeof_fmt, scantree
+from telegram_upload.utils import async_to_sync, sizeof_fmt, scantree
 
 
 class TestSizeOfFmt(unittest.TestCase):
@@ -36,3 +38,21 @@ class TestScanTree(unittest.TestCase):
         side_effect = [[directory], [file] * 3]
         m.side_effect = side_effect
         self.assertEqual(list(scantree('foo')), side_effect[-1])
+
+
+class TestAsyncToSync(unittest.TestCase):
+    def test_creates_and_reuses_current_loop_in_thread(self):
+        async def running_loop():
+            return asyncio.get_running_loop()
+
+        def run_without_loop():
+            loop = async_to_sync(running_loop())
+            try:
+                self.assertIs(asyncio.get_event_loop(), loop)
+                self.assertIs(async_to_sync(running_loop()), loop)
+            finally:
+                asyncio.set_event_loop(None)
+                loop.close()
+
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            executor.submit(run_without_loop).result()
