@@ -1,6 +1,8 @@
+import builtins
 import json
 import os
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 
 from unittest.mock import patch, mock_open, Mock, MagicMock, call
@@ -22,7 +24,7 @@ except ImportError:
 
 CONFIG_DATA = {'api_hash': '', 'api_id': ''}
 
-directory = os.path.join(os.path.abspath(os.path.dirname(__file__)), '../../')
+real_open = builtins.open
 
 
 class AnyArg(object):
@@ -35,7 +37,11 @@ class TestTelegramUploadClient(IsolatedAsyncioTestCase):
     @patch('builtins.open', mock_open(read_data=json.dumps(CONFIG_DATA)))
     @patch('telegram_upload.client.telegram_upload_client.TelegramClient.__init__', return_value=None)
     def setUp(self, m1) -> None:
-        self.upload_file_path = os.path.abspath(os.path.join(directory, 'logo.png'))
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.upload_file_path = os.path.join(directory.name, 'sample.txt')
+        with real_open(self.upload_file_path, 'wb') as upload_file:
+            upload_file.write(b'test upload contents')
         self.client = TelegramUploadClient(Mock(), Mock(), Mock())
         self.client.send_file = Mock()
         self.client.send_file.return_value.media.document.size = os.path.getsize(self.upload_file_path)
@@ -87,7 +93,7 @@ class TestTelegramUploadClient(IsolatedAsyncioTestCase):
             file = File(MagicMock(max_caption_length=200), self.upload_file_path)
             self.client.send_one_file(entity, file, False, None)
             self.client.send_file.assert_called_once_with(
-                entity, file, thumb=None, file_size=file.file_size, caption="logo", force_document=False,
+                entity, file, thumb=None, file_size=file.file_size, caption="sample", force_document=False,
                 progress_callback=AnyArg(), attributes=[]
             )
         original_send_file_message = self.client._send_file_message

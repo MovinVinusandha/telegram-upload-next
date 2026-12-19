@@ -135,14 +135,7 @@ html_theme = os.environ.get('HTML_THEME', 'alabaster')
 html_theme_options = {
     'logo': 'logo.png',
     'description': 'Upload and download files to Telegram up to 4 GiB',
-    'github_user': 'Nekmo',
-    'github_repo': 'telegram-upload',
-    'github_type': 'star',
-    'github_banner': True,
-    'travis_button': True,
-    'codecov_button': True,
-    'analytics_id': 'UA-62276079-1',
-    'canonical_url': 'http://docs.nekmo.org/telegram-upload/'
+
 }
 
 

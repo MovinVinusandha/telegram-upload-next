@@ -1,38 +1,3 @@
-
-.. image:: https://raw.githubusercontent.com/Nekmo/telegram-upload/master/logo.png
-    :width: 100%
-
-|
-
-.. image:: https://raw.githubusercontent.com/Nekmo/telegram-upload/pip-rating-badge/pip-rating-badge.svg
-  :target: https://github.com/Nekmo/telegram-upload/actions/workflows/pip-rating.yml
-  :alt: pip-rating badge
-
-.. image:: https://img.shields.io/github/actions/workflow/status/Nekmo/telegram-upload/test.yml?style=flat-square&maxAge=2592000&branch=master
-  :target: https://github.com/Nekmo/telegram-upload/actions?query=workflow%3ATests
-  :alt: Latest Tests CI build status
-
-.. image:: https://img.shields.io/pypi/v/telegram-upload.svg?style=flat-square
-  :target: https://pypi.org/project/telegram-upload/
-  :alt: Latest PyPI version
-
-.. image:: https://img.shields.io/pypi/pyversions/telegram-upload.svg?style=flat-square
-  :target: https://pypi.org/project/telegram-upload/
-  :alt: Python versions
-
-.. image:: https://img.shields.io/codeclimate/maintainability/Nekmo/telegram-upload.svg?style=flat-square
-  :target: https://codeclimate.com/github/Nekmo/telegram-upload
-  :alt: Code Climate
-
-.. image:: https://img.shields.io/codecov/c/github/Nekmo/telegram-upload/master.svg?style=flat-square
-  :target: https://codecov.io/github/Nekmo/telegram-upload
-  :alt: Test coverage
-
-.. image:: https://img.shields.io/github/stars/Nekmo/telegram-upload?style=flat-square
-     :target: https://github.com/Nekmo/telegram-upload
-     :alt: Github stars
-
-
 ###############
 telegram-upload
 ###############
@@ -48,10 +13,6 @@ To **install 🔧 telegram-upload**, run this command in your terminal:
 This is the preferred method to install telegram-upload, as it will always install the most recent stable release.
 🐍 **Python 3.7-3.11** are tested and supported. There are other installation ways available like `Docker <#-docker>`_.
 More info in the `📕 documentation <https://docs.nekmo.org/telegram-upload/installation.html>`_
-
-.. image:: https://raw.githubusercontent.com/Nekmo/telegram-upload/master/telegram-upload-demo.gif
-  :target: https://asciinema.org/a/592098
-  :width: 100%
 
 ❓ Usage
 ========
