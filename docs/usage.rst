@@ -101,10 +101,7 @@ The *second step* chooses the files to download. You can choose several files::
 
 Proxies
 =======
-You can use **mtproto proxies** without additional dependencies or **socks4**, **socks5** or **http** proxies
-installing ``pysocks``. To install it::
-
-    $ pip install pysocks
+The default installation supports **MTProto**, **SOCKS4**, **SOCKS5**, and **HTTP** proxies.
 
 To define the proxy you can use the ``--proxy`` parameter::
 

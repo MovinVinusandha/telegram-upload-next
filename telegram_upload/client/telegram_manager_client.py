@@ -70,7 +70,7 @@ def parse_proxy_string(proxy: Union[str, None]):
         import socks
     except ImportError:
         raise TelegramProxyError('pysocks module is required for use HTTP/socks proxies. '
-                                 'Install it using: pip install pysocks')
+                                 'Reinstall the package with its runtime dependencies.')
     proxy_type = {
         'http': socks.HTTP,
         'socks4': socks.SOCKS4,

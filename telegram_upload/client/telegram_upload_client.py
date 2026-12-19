@@ -5,7 +5,7 @@ import time
 from typing import Iterable, Optional
 
 import click
-from telethon import TelegramClient, utils, helpers, custom
+from telethon import hints, TelegramClient, utils, helpers, custom
 from telethon.crypto import AES
 from telethon.errors import RPCError, FloodWaitError, InvalidBufferError
 from telethon.tl import types, functions, TLRequest
@@ -316,7 +316,7 @@ class TelegramUploadClient(TelegramClient):
                 )
             # Wait for all tasks to finish
             await asyncio.wait([
-                task for task in asyncio.all_tasks() if task.get_name().startswith(f"telegram-upload-file-")
+                task for task in asyncio.all_tasks() if task.get_name().startswith("telegram-upload-file-")
             ])
         if is_big:
             return types.InputFileBig(file_id, part_count, file_name)
@@ -347,12 +347,12 @@ class TelegramUploadClient(TelegramClient):
         except InvalidBufferError as e:
             if e.code == 429:
                 # Too many connections
-                click.echo(f'Too many connections to Telegram servers.', err=True)
+                click.echo('Too many connections to Telegram servers.', err=True)
             else:
                 raise
         except ConnectionError:
             # Retry to send the file part
-            click.echo(f'Detected connection error. Retrying...', err=True)
+            click.echo('Detected connection error. Retrying...', err=True)
         else:
             self.upload_semaphore.release()
         if result is None and retry < MAX_RECONNECT_RETRIES:
@@ -393,12 +393,12 @@ class TelegramUploadClient(TelegramClient):
             return
         self.decrease_upload_semaphore()
         try:
-            click.echo(f'Reconnecting to Telegram servers...')
+            click.echo('Reconnecting to Telegram servers...')
             await asyncio.wait_for(self.connect(), RECONNECT_TIMEOUT)
-            click.echo(f'Reconnected to Telegram servers.')
+            click.echo('Reconnected to Telegram servers.')
         except InvalidBufferError:
-            click.echo(f'InvalidBufferError connecting to Telegram servers.', err=True)
+            click.echo('InvalidBufferError connecting to Telegram servers.', err=True)
         except asyncio.TimeoutError:
-            click.echo(f'Timeout connecting to Telegram servers.', err=True)
+            click.echo('Timeout connecting to Telegram servers.', err=True)
         finally:
             self.reconnecting_lock.release()

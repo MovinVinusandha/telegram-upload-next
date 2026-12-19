@@ -1,0 +1,75 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "telegram-upload-next"
+dynamic = ["version"]
+description = "Upload and download files up to 4 GiB using your Telegram account."
+readme = "README.md"
+requires-python = ">=3.8,<3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Nekmo", email = "contacto@nekmo.com" }]
+maintainers = [{ name = "Movin Vinusandha" }]
+keywords = ["telegram-upload", "telegram", "upload", "video"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Natural Language :: English",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.8",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+]
+dependencies = [
+    "telethon",
+    "click>=6.0",
+    "cryptg",
+    "hachoir",
+    # Interactive lists use the dialog widget internals that changed in 3.0.52.
+    "prompt_toolkit<3.0.52",
+    "pysocks",
+    "more-itertools",
+]
+
+[project.optional-dependencies]
+sorting = ["natsort"]
+
+[project.urls]
+Repository = "https://github.com/MovinVinusandha/telegram-upload-next"
+Documentation = "https://github.com/MovinVinusandha/telegram-upload-next/tree/main/docs"
+Issues = "https://github.com/MovinVinusandha/telegram-upload-next/issues"
+Upstream = "https://github.com/Nekmo/telegram-upload"
+
+[project.scripts]
+telegram-upload = "telegram_upload.management:upload_cli"
+telegram-download = "telegram_upload.management:download_cli"
+
+[dependency-groups]
+dev = ["pytest", "pytest-cov", "ruff"]
+docs = ["sphinx-click", "myst-parser"]
+
+[tool.hatch.version]
+path = "telegram_upload/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["telegram_upload"]
+
+[tool.hatch.build.targets.sdist]
+only-include = [
+    "telegram_upload", "tests", "docs", "pyproject.toml", "uv.lock",
+    "LICENSE", "README.md", "AUTHORS.md", "CONTRIBUTING.md", "CHANGELOG.md",
+]
+exclude = ["**/__pycache__", "**/*.py[cod]", "**/*.session*", "docs/_build"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py38"
+line-length = 119
+extend-exclude = ["docs"]
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]

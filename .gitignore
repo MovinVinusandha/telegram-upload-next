@@ -63,3 +63,15 @@ target/
 
 /.idea
 *.session*
+
+# Local environments, tooling, and credentials
+.venv/
+.pytest_cache/
+.ruff_cache/
+.env
+.env.*
+!.env.example
+.vscode/
+telegram-upload.json
+credentials.json
+secrets/

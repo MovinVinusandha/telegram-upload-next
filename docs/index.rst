@@ -1,14 +1,10 @@
-Welcome to telegram-upload's documentation!
-===========================================
+telegram-upload-next documentation
+==================================
 Telegram-upload uses your personal Telegram account to upload and download files up to 4 GiB (2 GiB for free users).
-Turn Telegram into your personal cloud!
+Movin Vinusandha maintains telegram-upload-next as an independent fork of telegram-upload.
 
 
-To **install** telegram-upload, run this command in your terminal:
-
-.. code-block:: console
-
-    $ pip install -U telegram-upload
+See :doc:`installation` to set up the fork with uv.
 
 
 Contents

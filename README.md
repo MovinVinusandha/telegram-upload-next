@@ -1,0 +1,66 @@
+# telegram-upload-next
+
+Movin Vinusandha maintains telegram-upload-next as an independent fork of telegram-upload. It uses your personal Telegram account to upload and download files up to 4 GiB per file for Premium users and 2 GiB for free users. The Python import and command names are `telegram_upload`, `telegram-upload`, and `telegram-download`.
+
+## Prerequisites
+
+- Python 3.8–3.11. Use Python 3.11 for local development.
+- [uv](https://docs.astral.sh/uv/getting-started/installation/) for dependency management. On macOS and Linux, run `curl -LsSf https://astral.sh/uv/install.sh | sh`. On Windows, follow the linked installation instructions.
+- FFmpeg on your PATH if you want video thumbnails.
+- A personal Telegram account and an application API ID and hash from [my.telegram.org](https://my.telegram.org/) for transfers.
+
+## Set up the project
+
+```sh
+git clone https://github.com/MovinVinusandha/telegram-upload-next.git
+cd telegram-upload-next
+uv python install 3.11
+uv sync --locked --python 3.11
+```
+
+Use `uv sync --locked --no-dev --python 3.11` for a runtime-only environment.
+
+## Upload and download
+
+The first run asks for your phone number, API ID, and API hash. The default chat for uploads and downloads is Saved Messages. A download stops at the first text message it encounters. Use `--to` or `--from` to select another chat.
+
+```sh
+uv run telegram-upload video.mkv
+uv run telegram-download
+uv run telegram-upload --to username video.mkv
+uv run telegram-download --from username
+```
+
+Use `--interactive` with either command to select chats and files in the terminal. Use `--large-files split` to upload large files in parts and `--split-files join` to reassemble them on download. The download command's `--delete-on-success` option deletes the Telegram message after the file is downloaded. For natural filename sorting with `--sort`, run `uv sync --locked --extra sorting` and `uv run --extra sorting telegram-upload --sort <files>`. Both commands support `--help`. See the [usage guide](https://github.com/MovinVinusandha/telegram-upload-next/blob/main/docs/usage.rst) for options such as captions, thumbnails, and proxies.
+
+By default, credentials and session data are stored in `~/.config/telegram-upload.json` and `~/.config/telegram-upload.session`. Keep both files private and create a separate session for each machine.
+
+## Test, lint, and build
+
+```sh
+uv lock --check
+uv run pytest
+uv run ruff check .
+uv run ruff format --check .
+uv build
+```
+
+Run `uv run ruff format <changed-files>` to format the files you edit. The wheel and source distribution are written to `dist/`. To build the Sphinx documentation, run `uv run --group docs sphinx-build -b html docs docs/_build/html`.
+
+## Docker
+
+```sh
+docker build -t telegram-upload-next .
+mkdir -p config
+docker run --rm -it -u "$(id -u):$(id -g)" \
+  -v "$PWD:/files" -v "$PWD/config:/config" \
+  telegram-upload-next upload video.mkv
+```
+
+Use `download` in place of `upload` to receive files. The files and configuration mounts must be writable by the container user.
+
+## Acknowledgements
+
+Nekmo and the upstream contributors developed the original application using [Telethon](https://github.com/LonamiWebs/Telethon). See the [original repository](https://github.com/Nekmo/telegram-upload) and [AUTHORS.md](AUTHORS.md) for credits.
+
+Released under the [MIT license](LICENSE). For help with the fork, use its [issue tracker](https://github.com/MovinVinusandha/telegram-upload-next/issues).

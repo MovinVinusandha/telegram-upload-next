@@ -1,3 +1,13 @@
-*
-!telegram_upload
-!requirements.txt
+**
+!Dockerfile
+!pyproject.toml
+!uv.lock
+!README.md
+!LICENSE
+!telegram_upload/
+!telegram_upload/**/*.py
+**/__pycache__/
+**/*.session*
+**/.env*
+**/credentials*
+**/secrets/

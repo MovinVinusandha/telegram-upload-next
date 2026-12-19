@@ -59,18 +59,13 @@ Read more about the parallel chunks in the :ref:`upload_benchmark` section.
 
 Telegram-upload does not work! An error occurs when executing it
 -----------------------------------------------------------------
-Telegram-upload is not tested with all versions of all dependencies it uses. If you have installed Telegram-upload
-on your system (using root) maybe some existing dependency is on an incompatible version. You can try updating the
-dependencies carefully::
+Restore the project environment to the versions in the lockfile::
 
-    $ pip install -U telegram-upload Telethon hachoir cryptg click
+    $ uv sync --locked
 
-To avoid errors it is recommended to use `virtualenvs <https://docs.python-guide.org/dev/virtualenvs/>`_.
+Before asking for help, remember to find out if `the issue already exists <https://github.com/MovinVinusandha/telegram-upload-next/issues>`_. If you open a ticket remember to paste your system dependencies on the issue::
 
-Before asking for help, remember to find out if `the issue already exists <https://github
-.com/Nekmo/telegram-upload/issues>`_. If you open a ticket remember to paste your system dependencies on the issue::
-
-    $ pip freeze
+    $ uv pip freeze
 
 Some problems may not be related to Telegram-upload. If possible, `Google before asking <https://google.com/>`_.
 
