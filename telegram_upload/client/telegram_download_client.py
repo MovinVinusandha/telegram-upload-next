@@ -1,8 +1,10 @@
 import asyncio
 import inspect
 import io
+import os
 import pathlib
 import sys
+import tempfile
 from typing import Iterable
 
 import typing
@@ -13,7 +15,7 @@ from telethon.crypto import AES
 
 from telegram_upload.client.progress_bar import get_progress_bar
 from telegram_upload.download_files import DownloadFile
-from telegram_upload.exceptions import TelegramUploadNoSpaceError
+from telegram_upload.exceptions import TelegramUploadDataLoss, TelegramUploadNoSpaceError
 from telegram_upload.utils import free_disk_usage, sizeof_fmt, get_environment_integer, grouper
 
 
@@ -51,9 +53,9 @@ class TelegramDownloadClient(TelegramClient):
             try:
                 file_name = self.download_media(download_file.message, progress_callback=progress)
                 download_file.set_download_file_name(file_name)
-            finally:
                 bar.label = f'Downloaded  "{file_name}"'
                 bar.update(1, 1)
+            finally:
                 bar.render_finish()
             if delete_on_success and file_name:
                 if download_file.join_strategy is None:
@@ -93,12 +95,14 @@ class TelegramDownloadClient(TelegramClient):
             file = str(file.absolute())
 
         in_memory = file is None or file is bytes
+        temporary_path = None
         if in_memory:
             f = io.BytesIO()
         elif isinstance(file, str):
-            # Ensure that we'll be able to download the media
+            file = os.path.abspath(file)
             helpers.ensure_parent_dir_exists(file)
-            f = open(file, 'wb')
+            f = tempfile.NamedTemporaryFile(mode='wb', dir=os.path.dirname(file), delete=False)
+            temporary_path = f.name
         else:
             f = file
 
@@ -128,8 +132,22 @@ class TelegramDownloadClient(TelegramClient):
 
             if in_memory:
                 return f.getvalue()
+            if temporary_path is not None:
+                downloaded_size = f.tell()
+                if file_size is not None and downloaded_size != file_size:
+                    raise TelegramUploadDataLoss(
+                        f'Downloaded {downloaded_size} bytes, expected {file_size}.'
+                    )
+                f.close()
+                os.replace(temporary_path, file)
+                temporary_path = None
         finally:
-            if isinstance(file, str) or in_memory:
+            if temporary_path is not None:
+                try:
+                    f.close()
+                finally:
+                    os.unlink(temporary_path)
+            elif in_memory:
                 f.close()
 
     def _iter_download_chunk_tasks(self, input_location, part_size, dc_id, msg_data, file_size):

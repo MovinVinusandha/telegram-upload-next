@@ -1,3 +1,4 @@
+import asyncio
 import json
 import sys
 import unittest
@@ -102,6 +103,38 @@ class TestTelegramDownloadClient(unittest.TestCase):
             mock_input_location, part_size * 1024, None, None, file_size,
         )
         mock_wait.assert_called_once_with(mock_iter_download_chunk_tasks.return_value)
+
+    @patch('telegram_upload.client.telegram_download_client.PARALLEL_DOWNLOAD_BLOCKS', 2)
+    def test_publish_only_complete_download(self):
+        for outcome, existing in (('error', None), ('error', b'original'),
+                                  ('short', None), ('success', b'original')):
+            with self.subTest(outcome=outcome, existing=existing), TemporaryDirectory() as directory:
+                output = Path(directory) / 'download.bin'
+                if existing is not None:
+                    output.write_bytes(existing)
+
+                async def download_chunk(location, *, offset, **kwargs):
+                    if offset == 8192 and outcome == 'error':
+                        raise OSError('final chunk failed')
+                    yield b'x' * (1 if offset == 8192 and outcome == 'short' else 4096)
+
+                self.client._iter_download = download_chunk
+                download = self.client._download_file(None, output, file_size=12288, part_size_kb=4)
+                if outcome == 'error':
+                    with self.assertRaisesRegex(OSError, 'final chunk failed'):
+                        asyncio.run(download)
+                elif outcome == 'short':
+                    with self.assertRaises(TelegramUploadDataLoss):
+                        asyncio.run(download)
+                else:
+                    asyncio.run(download)
+
+                expected = b'x' * 12288 if outcome == 'success' else existing
+                if expected is None:
+                    self.assertEqual(list(Path(directory).iterdir()), [])
+                else:
+                    self.assertEqual(list(Path(directory).iterdir()), [output])
+                    self.assertEqual(output.read_bytes(), expected)
 
     @patch("telegram_upload.client.telegram_download_client.TelegramDownloadClient.loop")
     @patch("telegram_upload.client.telegram_download_client.TelegramDownloadClient._iter_download")
