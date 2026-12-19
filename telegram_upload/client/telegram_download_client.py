@@ -38,6 +38,7 @@ class TelegramDownloadClient(TelegramClient):
                 yield message
 
     def download_files(self, entity, download_files: Iterable[DownloadFile], delete_on_success: bool = False):
+        pending_parts = []
         for download_file in download_files:
             if download_file.size > free_disk_usage():
                 raise TelegramUploadNoSpaceError(
@@ -54,8 +55,16 @@ class TelegramDownloadClient(TelegramClient):
                 bar.label = f'Downloaded  "{file_name}"'
                 bar.update(1, 1)
                 bar.render_finish()
-            if delete_on_success:
-                self.delete_messages(entity, [download_file.message])
+            if delete_on_success and file_name:
+                if download_file.join_strategy is None:
+                    self.delete_messages(entity, [download_file.message])
+                else:
+                    pending_parts.append(download_file)
+
+        if pending_parts:
+            messages = [part.message for part in pending_parts if part.join_strategy.joined]
+            if messages:
+                self.delete_messages(entity, messages)
 
     async def _download_file(
             self: 'TelegramClient',

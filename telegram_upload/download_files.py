@@ -1,8 +1,13 @@
+import ntpath
 import os
 import sys
+import tempfile
+from pathlib import PureWindowsPath
 from typing import Iterable, Iterator, Optional, BinaryIO
 
 from telethon.tl.types import Message, DocumentAttributeFilename
+
+from telegram_upload.exceptions import TelegramUploadDataLoss
 
 
 if sys.version_info < (3, 8):
@@ -31,6 +36,7 @@ class JoinStrategyBase:
     """
     def __init__(self):
         self.download_files = []
+        self.joined = False
 
     def is_part(self, download_file: 'DownloadFile') -> bool:
         """Returns if the download file is part of this bundle."""
@@ -57,6 +63,7 @@ class UnionJoinStrategy(JoinStrategyBase):
     01, 02, 03...
     """
     base_name: Optional[str] = None
+    has_duplicate_parts = False
 
     @staticmethod
     def get_base_name(download_file: 'DownloadFile'):
@@ -67,6 +74,8 @@ class UnionJoinStrategy(JoinStrategyBase):
         """Add a download file to this bundle."""
         if self.base_name is None:
             self.base_name = self.get_base_name(download_file)
+        if download_file in self.download_files:
+            self.has_duplicate_parts = True
         super().add_download_file(download_file)
 
     def is_part(self, download_file: 'DownloadFile') -> bool:
@@ -76,21 +85,43 @@ class UnionJoinStrategy(JoinStrategyBase):
     @classmethod
     def is_applicable(cls, download_file: 'DownloadFile') -> bool:
         """Returns if this strategy is applicable to the download file."""
-        return download_file.file_name_extension.isdigit()
+        extension = download_file.file_name_extension
+        return extension.isascii() and extension.isdecimal() and len(extension) <= 10
 
     def join_download_files(self):
-        """Join the downloaded files in the bundle."""
-        download_files = self.download_files
-        sorted_files = sorted(download_files, key=lambda x: x.file_name_extension)
-        sorted_files = [file for file in sorted_files if os.path.lexists(file.downloaded_file_name or "")]
-        if not sorted_files or len(sorted_files) - 1 != int(sorted_files[-1].file_name_extension):
-            # There are parts of the file missing. Stopping...
+        parts = sorted(self.download_files, key=lambda part: int(part.file_name_extension))
+        indices = [int(part.file_name_extension) for part in parts]
+        if self.has_duplicate_parts or len(parts) < 2 or indices != list(range(len(parts))):
             return
-        with open(self.get_base_name(sorted_files[0]), "wb") as new_file:
-            for download_file in sorted_files:
-                pipe_file(download_file.downloaded_file_name, new_file)
-        for download_file in sorted_files:
-            os.remove(download_file.downloaded_file_name)
+        if any(not part.downloaded_file_name or not os.path.isfile(part.downloaded_file_name)
+               or os.path.getsize(part.downloaded_file_name) != part.size for part in parts):
+            return
+
+        name = self.base_name or ''
+        is_reserved = getattr(ntpath, 'isreserved', None)
+        if (not name or name.endswith(('.', ' ')) or '/' in name or '\\' in name or ':' in name
+                or (is_reserved(name) if is_reserved else PureWindowsPath(name).is_reserved())):
+            raise TelegramUploadDataLoss('Invalid output filename for joined download.')
+
+        directory = os.getcwd()
+        destination = os.path.join(directory, name)
+        temporary_name = None
+        try:
+            with tempfile.NamedTemporaryFile(dir=directory, delete=False) as output:
+                temporary_name = output.name
+                for part in parts:
+                    pipe_file(part.downloaded_file_name, output)
+            # Publish the completed file only if the destination is still free.
+            os.link(temporary_name, destination)
+        except FileExistsError as error:
+            raise TelegramUploadDataLoss('Joined download already exists: {!r}'.format(name)) from error
+        finally:
+            if temporary_name is not None:
+                os.unlink(temporary_name)
+
+        self.joined = True
+        for part in parts:
+            os.remove(part.downloaded_file_name)
 
 
 JOIN_STRATEGIES = [
@@ -112,6 +143,7 @@ def get_join_strategy(download_file: 'DownloadFile') -> Optional[JoinStrategyBas
 class DownloadFile:
     """File to download. This includes the Telethon message with the file."""
     downloaded_file_name: Optional[str] = None
+    join_strategy: Optional[JoinStrategyBase] = None
 
     def __init__(self, message: Message):
         """Creates the download file instance from the message."""
@@ -190,21 +222,13 @@ class JoinDownloadSplitFiles(DownloadSplitFilesBase):
         current_join_strategy: Optional[JoinStrategyBase] = None
         for message in self.messages:
             download_file = DownloadFile(message)
-            yield download_file
             if current_join_strategy and current_join_strategy.is_part(download_file):
-                # There is a bundle in process and the download file is part of it. Add the download
-                # file to the bundle.
                 current_join_strategy.add_download_file(download_file)
-            elif current_join_strategy and not current_join_strategy.is_part(download_file):
-                # There is a bundle in process and the download file is not part of it. Join the files
-                # in the bundle and finish it.
-                current_join_strategy.join_download_files()
-                current_join_strategy = None
-            if current_join_strategy is None:
-                # There is no bundle in process. Get the current bundle if the file has a strategy
-                # available.
+            else:
+                if current_join_strategy:
+                    current_join_strategy.join_download_files()
                 current_join_strategy = get_join_strategy(download_file)
-        else:
-            # After finish all the files, join the latest bundle.
-            if current_join_strategy:
-                current_join_strategy.join_download_files()
+            download_file.join_strategy = current_join_strategy
+            yield download_file
+        if current_join_strategy:
+            current_join_strategy.join_download_files()

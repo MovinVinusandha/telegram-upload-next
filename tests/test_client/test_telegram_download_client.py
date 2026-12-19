@@ -1,12 +1,15 @@
 import json
 import sys
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch, mock_open, Mock, MagicMock, call
 
 from telethon.tl.types import DocumentAttributeFilename
 
 from telegram_upload.client.telegram_download_client import TelegramDownloadClient
-from telegram_upload.exceptions import TelegramUploadNoSpaceError
+from telegram_upload.download_files import JoinDownloadSplitFiles
+from telegram_upload.exceptions import TelegramUploadNoSpaceError, TelegramUploadDataLoss
 
 CONFIG_DATA = {'api_hash': '', 'api_id': ''}
 
@@ -34,6 +37,41 @@ class TestTelegramDownloadClient(unittest.TestCase):
         m.document.attributes = [DocumentAttributeFilename('download.png')]
         m.size = 0
         self.client.download_files('foo', [m])
+
+    def test_delete_joined_parts_only_after_output_is_published(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        for collision in (False, True):
+            with self.subTest(collision=collision):
+                folder = Path(directory.name) / str(collision)
+                folder.mkdir()
+                output = folder / 'sample'
+                if collision:
+                    output.write_bytes(b'original')
+                messages = [Mock(document=Mock(size=1, attributes=[DocumentAttributeFilename(name)]))
+                            for name in ('sample.00', 'sample.01')]
+
+                def download(message, progress_callback):
+                    path = folder / message.document.attributes[0].file_name
+                    path.write_bytes(b'x')
+                    return str(path)
+
+                def delete(entity, downloaded_messages):
+                    self.assertEqual(output.read_bytes(), b'xx')
+                    self.assertEqual(downloaded_messages, messages)
+
+                self.client.download_media = Mock(side_effect=download)
+                self.client.delete_messages = Mock(side_effect=delete)
+                files = JoinDownloadSplitFiles(messages)
+                with patch('telegram_upload.download_files.os.getcwd', return_value=str(folder)):
+                    if collision:
+                        with self.assertRaises(TelegramUploadDataLoss):
+                            self.client.download_files('me', files, delete_on_success=True)
+                        self.client.delete_messages.assert_not_called()
+                        self.assertEqual(output.read_bytes(), b'original')
+                    else:
+                        self.client.download_files('me', files, delete_on_success=True)
+                        self.client.delete_messages.assert_called_once()
 
     def test_no_space_error(self):
         m = Mock()
