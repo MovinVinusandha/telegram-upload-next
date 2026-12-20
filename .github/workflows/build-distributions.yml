@@ -1,0 +1,28 @@
+name: Build distributions
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.7"
+          python-version: "3.14"
+      - run: bash .github/scripts/build-release.sh "$RUNNER_TEMP/release-dist"
+      - name: Extract release notes
+        if: github.ref_type == 'tag'
+        run: uv run --no-project python .github/scripts/check-release.py tag "$GITHUB_REF_NAME" > "$RUNNER_TEMP/release-dist/release-notes.md"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: python-distributions
+          path: ${{ runner.temp }}/release-dist/
+          if-no-files-found: error

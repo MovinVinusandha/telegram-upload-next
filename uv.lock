@@ -2173,6 +2173,7 @@ wheels = [
 
 [[package]]
 name = "telegram-upload-next"
+version = "1.0.0b1"
 source = { editable = "." }
 dependencies = [
     { name = "click", version = "8.1.8", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
