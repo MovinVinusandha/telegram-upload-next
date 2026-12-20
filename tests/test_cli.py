@@ -4,7 +4,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from telegram_upload.cli import show_checkboxlist, show_radiolist
+from telegram_upload.cli.interactive import show_checkboxlist, show_radiolist
 from telegram_upload.utils import async_to_sync
 
 
@@ -55,9 +55,9 @@ class TestInteractiveListRendering(unittest.IsolatedAsyncioTestCase):
         from prompt_toolkit.keys import Keys
         from telethon.tl.types import Document, DocumentAttributeFilename
 
-        from telegram_upload.cli import PAGE_SIZE
+        from telegram_upload.cli.interactive import PAGE_SIZE
         from telegram_upload.client.telegram_download_client import TelegramDownloadClient
-        from telegram_upload.management import interactive_select_files
+        from telegram_upload.cli.commands import interactive_select_files
 
         large_index = PAGE_SIZE + 1
         messages = [
@@ -91,7 +91,7 @@ class TestInteractiveListRendering(unittest.IsolatedAsyncioTestCase):
                 tasks.append(loop.create_task(coro))
 
             bindings = widget.control.key_bindings
-            with patch('telegram_upload.cli.asyncio.create_task', side_effect=start_task):
+            with patch('telegram_upload.cli.interactive.asyncio.create_task', side_effect=start_task):
                 for key in (Keys.Down, Keys.PageDown):
                     binding, = bindings.get_bindings_for_keys((key,))
                     binding.handler(event)
@@ -106,7 +106,7 @@ class TestInteractiveListRendering(unittest.IsolatedAsyncioTestCase):
             submit.handler(event)
             return event.app.exit.call_args.kwargs['result']
 
-        with patch('telegram_upload.cli.show_cli_widget', side_effect=select_large_file):
+        with patch('telegram_upload.cli.interactive.show_cli_widget', side_effect=select_large_file):
             self.assertEqual(await interactive_select_files(client, 'me'), [messages[large_index]])
 
     async def test_render_and_select_radio_and_checkbox(self):
@@ -115,7 +115,7 @@ class TestInteractiveListRendering(unittest.IsolatedAsyncioTestCase):
         from prompt_toolkit.layout import Layout
         from prompt_toolkit.output import DummyOutput
 
-        from telegram_upload.cli import IterableCheckboxList, IterableRadioList
+        from telegram_upload.cli.interactive import IterableCheckboxList, IterableRadioList
 
         async def items():
             yield "first", "First item"

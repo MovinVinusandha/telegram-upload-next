@@ -45,8 +45,8 @@ Issues = "https://github.com/MovinVinusandha/telegram-upload-next/issues"
 Upstream = "https://github.com/Nekmo/telegram-upload"
 
 [project.scripts]
-telegram-upload = "telegram_upload.management:upload_cli"
-telegram-download = "telegram_upload.management:download_cli"
+telegram-upload = "telegram_upload.cli.commands:upload_cli"
+telegram-download = "telegram_upload.cli.commands:download_cli"
 
 [dependency-groups]
 dev = ["pytest", "pytest-cov", "ruff"]

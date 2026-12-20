@@ -17,7 +17,7 @@ from telethon.errors import AuthKeyUnregisteredError, FloodPremiumWaitError, Flo
 
 from telegram_upload.client.telegram_upload_client import TelegramUploadClient
 from telegram_upload.exceptions import TelegramUploadDataLoss, MissingFileError, catch
-from telegram_upload.upload_files import File, SplitFiles
+from telegram_upload.transfer.upload import File, SplitFiles
 
 
 try:
@@ -145,7 +145,7 @@ class TestTelegramUploadClient(IsolatedAsyncioTestCase):
                 self.assertEqual(self.client._send_album_media.await_count, 2)
                 self.assertEqual(os.path.exists(self.upload_file_path), fail_first_part)
 
-    @patch('telegram_upload.management.default_config')
+    @patch('telegram_upload.cli.commands.default_config')
     def test_missing_file(self, m1):
         with self.assertRaises(MissingFileError):
             self.client.send_files('foo', [])
@@ -230,7 +230,7 @@ class TestTelegramUploadClient(IsolatedAsyncioTestCase):
                 self.client.send_file.assert_called_once()
                 self.assertTrue(os.path.exists(self.upload_file_path))
 
-    @patch('telegram_upload.upload_files.video_metadata')
+    @patch('telegram_upload.transfer.upload.video_metadata')
     def test_upload_with_incomplete_video_metadata(self, mock_metadata):
         path = Path(self.upload_file_path).with_suffix('.mp4')
         path.write_bytes(Path(self.upload_file_path).read_bytes())

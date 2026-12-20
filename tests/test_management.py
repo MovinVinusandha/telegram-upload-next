@@ -10,7 +10,7 @@ from ._compat import patch
 
 from click.testing import CliRunner
 
-from telegram_upload.management import upload, download, get_file_display_name
+from telegram_upload.cli.commands import upload, download, get_file_display_name
 
 directory = os.path.dirname(os.path.abspath(__file__))
 
@@ -31,8 +31,8 @@ class TestGetFileDisplayName(unittest.TestCase):
 
 class TestUpload(unittest.TestCase):
 
-    @patch('telegram_upload.management.default_config')
-    @patch('telegram_upload.management.TelegramManagerClient')
+    @patch('telegram_upload.cli.commands.default_config')
+    @patch('telegram_upload.cli.commands.TelegramManagerClient')
     def test_upload(self, mock_client: MagicMock, _: MagicMock):
         mock_client.return_value.max_caption_length = 200
         mock_client.return_value.max_file_size = 1024 * 1024 * 1024
@@ -43,7 +43,7 @@ class TestUpload(unittest.TestCase):
         mock_client.assert_called_once()
         mock_client.return_value.send_files.assert_called_once()
 
-    @patch('telegram_upload.management.TelegramManagerClient')
+    @patch('telegram_upload.cli.commands.TelegramManagerClient')
     def test_upload_preserves_multiline_caption(self, mock_client):
         client = mock_client.return_value
         client.max_file_size = 1024 * 1024
@@ -58,7 +58,7 @@ class TestUpload(unittest.TestCase):
                 with file:
                     self.assertEqual(file.file_caption, f'Caption test_management.py{line_break}#tags')
 
-    @patch('telegram_upload.management.TelegramManagerClient')
+    @patch('telegram_upload.cli.commands.TelegramManagerClient')
     def test_upload_expands_quoted_wildcards(self, mock_client):
         uploaded = []
 
@@ -88,8 +88,8 @@ class TestUpload(unittest.TestCase):
         self.assertEqual(uploaded, [paths[0], paths[1], paths[4], paths[2]])
         self.assertIn('File "*.missing" does not exist.', result.output)
 
-    @patch('telegram_upload.management.default_config')
-    @patch('telegram_upload.management.TelegramManagerClient')
+    @patch('telegram_upload.cli.commands.default_config')
+    @patch('telegram_upload.cli.commands.TelegramManagerClient')
     def test_exclusive(self, m1, m2):
         runner = CliRunner()
         result = runner.invoke(upload, ['missing_file.txt', '--thumbnail-file', 'cara128.png', '--no-thumbnail'])
@@ -98,8 +98,8 @@ class TestUpload(unittest.TestCase):
 
 
 class TestDownload(unittest.TestCase):
-    @patch('telegram_upload.management.default_config')
-    @patch('telegram_upload.management.TelegramManagerClient')
+    @patch('telegram_upload.cli.commands.default_config')
+    @patch('telegram_upload.cli.commands.TelegramManagerClient')
     def test_download(self, mock_client, _):
         client = mock_client.return_value
         cases = (([], 'me', False), (['--from', 'chat', '--history'], 'chat', True))
@@ -111,7 +111,7 @@ class TestDownload(unittest.TestCase):
                 client.find_files.assert_called_once_with(entity, history=history)
                 client.download_files.assert_called_once()
 
-    @patch('telegram_upload.management.TelegramManagerClient')
+    @patch('telegram_upload.cli.commands.TelegramManagerClient')
     def test_history_and_interactive_are_mutually_exclusive(self, mock_client):
         result = CliRunner().invoke(download, ['--interactive', '--history'])
         self.assertEqual(result.exit_code, 2)
