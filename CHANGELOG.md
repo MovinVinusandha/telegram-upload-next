@@ -15,26 +15,31 @@ First independent beta release.
 #### Added
 
 - uv-based dependency and project management.
-- Support for modern Python versions.
-- Updated automated testing and development tooling.
+- CPython 3.8–3.14 test matrix.
+- Opt-in download history scanning with `--history`.
 
 #### Changed
 
-- Migrated Python packaging to pyproject.toml.
-- Modernized runtime and development dependencies.
-- Reorganized the codebase into responsibility-based packages.
-- Updated project documentation and maintainer information.
+- Migrated packaging to Hatchling and `pyproject.toml` and updated Telethon to 1.46.
+- Grouped CLI, media, connection, and transfer code while preserving legacy imports.
+- Updated the Docker image to use Python 3.14, FFmpeg, and a non-root user.
 
 #### Fixed
 
-- Resolved confirmed bugs from the original repository.
-- Fixed dependency and Python compatibility issues.
+- Keep upload sources until delivery succeeds and publish only complete parallel downloads. Validate part sequences before joining split downloads ([upstream #99](https://github.com/Nekmo/telegram-upload/issues/99)).
+- Preserve split captions and album options. Upload videos with missing metadata as documents, addressing the fallback case reported in [upstream #82](https://github.com/Nekmo/telegram-upload/issues/82).
+- Fix quoted wildcards, interactive download pagination, and invalid-session handling.
 
 #### Removed
 
 - Obsolete build and packaging configurations.
 - Legacy CI configurations.
 - Outdated branding assets.
+
+#### Breaking Changes
+
+- Install the fork as `telegram-upload-next`. It shares CLI and import names with upstream, so use separate environments.
+- Python 3.7 is outside the supported range. Docker bind mounts must be writable by the container user.
 
 ---
 
