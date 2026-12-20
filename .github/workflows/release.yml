@@ -6,6 +6,10 @@ on:
 
 permissions: {}
 
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
@@ -34,8 +38,6 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/test.yml
-    with:
-      build-distributions: false
 
   build:
     needs: verify
@@ -137,8 +139,15 @@ jobs:
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then
             flags=(--prerelease --latest=false)
           fi
-          if gh release view "$GITHUB_REF_NAME" >/dev/null; then
-            gh release upload "$GITHUB_REF_NAME" --clobber -- *.whl *.tar.gz SHA256SUMS.txt
+          if assets=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name'); then
+            for file in *.whl *.tar.gz SHA256SUMS.txt; do
+              if grep -Fxq -- "$file" <<< "$assets"; then
+                gh release download "$GITHUB_REF_NAME" --pattern "$file" --output "$RUNNER_TEMP/$file"
+                cmp "$file" "$RUNNER_TEMP/$file"
+              else
+                gh release upload "$GITHUB_REF_NAME" -- "$file"
+              fi
+            done
             gh release edit "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" \
               --notes-file release-notes.md "${flags[@]}"
           else
