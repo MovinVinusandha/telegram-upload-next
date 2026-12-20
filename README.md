@@ -24,7 +24,7 @@ The `.python-version` file sets the default development version. Use `uv sync --
 
 ## Install the beta wheel
 
-After downloading the wheel from the fork's GitHub release, install it into a dedicated tool environment.
+Build a local wheel with `uv build`, or download the wheel and `SHA256SUMS.txt` from the fork's [GitHub releases](https://github.com/MovinVinusandha/telegram-upload-next/releases) once the beta is published. From the directory containing the downloaded assets, run `sha256sum --ignore-missing -c SHA256SUMS.txt` before installing.
 
 ```sh
 uv tool install ./telegram_upload_next-1.0.0b1-py3-none-any.whl
@@ -32,7 +32,17 @@ telegram-upload --help
 telegram-download --help
 ```
 
-You can also build the wheel locally with `uv build`.
+For a wheel built into `dist/`, substitute that path in the install command. You can also install the same wheel with one of these alternatives.
+
+```sh
+pipx install ./telegram_upload_next-1.0.0b1-py3-none-any.whl
+
+python -m venv .venv-beta
+. .venv-beta/bin/activate
+python -m pip install ./telegram_upload_next-1.0.0b1-py3-none-any.whl
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development and the maintainer release process.
 
 ## Upload and download
 

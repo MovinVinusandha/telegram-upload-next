@@ -11,10 +11,11 @@ Fork and clone the repository, then create a branch for your change and install 
 ```sh
 git switch -c your-branch
 uv python install 3.14
+uv lock --check
 uv sync --locked
-uv run pytest
-uv run ruff check .
-uv run ruff format --check .
+uv run --locked pytest
+uv run --locked ruff check .
+uv run --locked ruff format --check .
 ```
 
 Use `uv run pytest tests/test_cli.py` to run a subset of tests. To check coverage, run `uv run pytest --cov=telegram_upload --cov-report=term-missing`.
@@ -43,3 +44,72 @@ Add tests for behavior changes, update relevant documentation, and check the sup
 For uploads, the CLI resolves paths and selects file policies, then the upload client sends the prepared files and reports progress. For downloads, the CLI selects messages and a split-file policy, then the download client writes the files and the transfer code joins parts when requested.
 
 Use the paths above for new imports. The previous module paths remain available for callers. Docker dispatches through the compatible `python -m telegram_upload.management` entry point, and `python -m telegram_upload.caption_formatter` still previews captions.
+
+## Prepare and publish a release
+
+Set the PEP 440 package version in `pyproject.toml`, update `uv.lock` with `uv lock`, and add a dated entry under Independent Release History. For this release, the package version is `1.0.0b1`, the Git tag and GitHub release are `v1.0.0-beta.1`, and the container tag is `1.0.0-beta.1`. For future versions, use `X.Y.Z` or `X.Y.ZaN`, `X.Y.ZbN`, or `X.Y.ZrcN` in Python metadata and `vX.Y.Z` or `vX.Y.Z-alpha.N`, `vX.Y.Z-beta.N`, or `vX.Y.Z-rc.N` for Git tags.
+
+Build verification installs both distributions into separate clean environments and writes `SHA256SUMS.txt` beside them. Run the credential-free checks locally from the repository root.
+
+```sh
+uv run --no-project --python 3.14 python .github/scripts/check-release.py tag v1.0.0-beta.1
+scratch=$(mktemp -d)
+bash .github/scripts/build-release.sh "$scratch/dist"
+(cd "$scratch/dist" && sha256sum -c SHA256SUMS.txt)
+```
+
+### Configure publishing once
+
+1. Create separate accounts on [PyPI](https://pypi.org/account/register/) and [TestPyPI](https://test.pypi.org/account/register/), verify your email addresses, and configure two-factor authentication.
+2. Add a pending Trusted Publisher using the values below on the [PyPI publishing page](https://pypi.org/manage/account/publishing/) and the [TestPyPI publishing page](https://test.pypi.org/manage/account/publishing/). After the first successful upload to each service, manage that publisher under the project on that service. [Trusted Publisher setup](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/)
+
+| Field | TestPyPI | PyPI |
+| --- | --- | --- |
+| Project name | `telegram-upload-next` | `telegram-upload-next` |
+| GitHub owner | `MovinVinusandha` | `MovinVinusandha` |
+| Repository | `telegram-upload-next` | `telegram-upload-next` |
+| Workflow filename | `test-publish.yml` | `release.yml` |
+| Environment | `testpypi` | `pypi` |
+
+3. In GitHub repository settings, create `testpypi`, `pypi`, `ghcr`, and `github-release` environments with required reviewers. Enable prevention of self-review where a second reviewer is available. Restrict `testpypi` to the reviewed `main` branch or approved `release/*` branches. Restrict the other environments to `v*` tags. Protect `main` with required CI checks and configure a ruleset restricting creation and modification of `v*` tags to release maintainers. The workflows use OIDC and `GITHUB_TOKEN`; the environments need no publishing secrets. [GitHub environment settings](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+
+### TestPyPI and production
+
+After approval, merge the release work through `dev` into `main` using the repository's branch review process. GitHub requires a manual workflow to exist on the default branch before it can be dispatched. For this first release, merge the workflow before running it, and wait for it to succeed before pushing the release tag.
+
+```sh
+gh workflow run test-publish.yml --ref main
+gh run list --workflow test-publish.yml --limit 1
+gh run watch TEST_RUN_ID --exit-status
+```
+
+Approve the `testpypi` environment deployment in GitHub. From the verified checkout, install dependencies pinned by the lockfile from PyPI, then install just the fork from TestPyPI. This avoids resolving dependencies across the two indexes.
+
+```sh
+scratch=$(mktemp -d)
+uv venv --python 3.14 "$scratch/venv"
+uv export --locked --no-dev --no-emit-project --output-file "$scratch/runtime.txt"
+uv --no-config pip install --python "$scratch/venv/bin/python" \
+  --default-index https://pypi.org/simple/ --require-hashes -r "$scratch/runtime.txt"
+uv --no-config pip install --python "$scratch/venv/bin/python" \
+  --no-deps --default-index https://test.pypi.org/simple/ 'telegram-upload-next==1.0.0b1'
+uv pip check --python "$scratch/venv/bin/python"
+(cd "$scratch" && venv/bin/telegram-upload --help && venv/bin/telegram-download --help)
+```
+
+Once TestPyPI verification and [the live Telegram checklist](docs/release-1.0.0-beta.1.md#maintainer-live-transfer-checklist) pass, tag the tested commit on `main` and push the tag after approval.
+
+```sh
+git switch main
+git pull --ff-only origin main
+git tag -a v1.0.0-beta.1 -m 'Release 1.0.0-beta.1'
+git push origin refs/tags/v1.0.0-beta.1
+gh run list --workflow release.yml --limit 1
+gh run watch RELEASE_RUN_ID --exit-status
+```
+
+Approve the protected deployments in GitHub. The workflow checks the tag against the package version and main ancestry, then reuses CI. It verifies the Python distributions and Linux AMD64 image before publishing. The GitHub release takes its notes from the changelog and attaches the same wheel, source distribution, and checksums used by the publishing run. GHCR receives a version tag.
+
+### Recover an interrupted release
+
+Keep the original workflow artifacts. Fix the failed environment approval or publisher configuration and use **Re-run failed jobs** or `gh run rerun RUN_ID --failed`. The index check skips previously uploaded files only when they match the original bytes. If the registry has different files for that version, or the verified artifacts are gone and cannot be reproduced byte-for-byte, prepare a new version and tag. Keep the existing tag and published files intact.
