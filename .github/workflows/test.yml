@@ -1,6 +1,14 @@
 name: CI
 
-on: [push, pull_request]
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_call:
+    inputs:
+      build-distributions:
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -16,6 +24,8 @@ jobs:
         python-version: ["3.8", "3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.7"
@@ -24,14 +34,16 @@ jobs:
       - run: uv lock --check
       - run: uv sync --locked
       - run: uv run --locked pytest
-      - run: uv run --locked telegram-upload --help
-      - run: uv run --locked telegram-download --help
-      - run: uv build
+      - run: uv run --locked bash .github/scripts/smoke-cli.sh "$PWD/.venv/bin"
+      - if: github.event_name == 'pull_request' || github.ref_type == 'branch' || inputs.build-distributions
+        run: uv build --no-sources
 
   style:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.7"
