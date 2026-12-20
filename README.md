@@ -42,7 +42,7 @@ python -m venv .venv-beta
 python -m pip install ./telegram_upload_next-1.0.0b1-py3-none-any.whl
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development and the maintainer release process.
+See [CONTRIBUTING.md](https://github.com/MovinVinusandha/telegram-upload-next/blob/main/CONTRIBUTING.md) for development and the maintainer release process.
 
 ## Upload and download
 

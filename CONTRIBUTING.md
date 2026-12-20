@@ -97,7 +97,7 @@ uv pip check --python "$scratch/venv/bin/python"
 (cd "$scratch" && venv/bin/telegram-upload --help && venv/bin/telegram-download --help)
 ```
 
-Once TestPyPI verification and [the live Telegram checklist](docs/release-1.0.0-beta.1.md#maintainer-live-transfer-checklist) pass, tag the tested commit on `main` and push the tag after approval.
+Once TestPyPI verification and [the live Telegram checklist](https://github.com/MovinVinusandha/telegram-upload-next/blob/main/docs/release-1.0.0-beta.1.md#maintainer-live-transfer-checklist) pass, tag the tested commit on `main` and push the tag after approval.
 
 ```sh
 git switch main
