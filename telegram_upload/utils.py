@@ -1,7 +1,9 @@
-import asyncio
 import itertools
 import os
 import shutil
+
+from telethon.helpers import get_running_loop as get_telethon_loop
+
 from telegram_upload._compat import scandir
 from telegram_upload.exceptions import TelegramEnvironmentError
 
@@ -41,7 +43,8 @@ def scantree(path, follow_symlinks=False):
 
 
 def async_to_sync(coro):
-    loop = asyncio.get_event_loop()
+    # Use the same current loop as Telethon’s synchronous methods.
+    loop = get_telethon_loop()
     if loop.is_running():
         return coro
     else:
@@ -50,12 +53,12 @@ def async_to_sync(coro):
 
 async def aislice(iterator, limit):
     items = []
-    i = 0
+    if limit <= 0:
+        return items
     async for value in iterator:
-        if i > limit:
-            break
-        i += 1
         items.append(value)
+        if len(items) == limit:
+            break
     return items
 
 

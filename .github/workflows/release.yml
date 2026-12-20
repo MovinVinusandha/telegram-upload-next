@@ -1,0 +1,156 @@
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]*']
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    if: github.repository == 'MovinVinusandha/telegram-upload-next'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate tag and main ancestry
+        run: |
+          if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+            echo "::error::The release tag must point to a commit contained in main."
+            exit 1
+          fi
+          python3 .github/scripts/check-release.py tag "$GITHUB_REF_NAME"
+
+  verify:
+    needs: validate
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test.yml
+
+  build:
+    needs: verify
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build-distributions.yml
+
+  build-container:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and smoke-test Linux AMD64 image
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_REF_NAME#v}"
+          docker build --platform linux/amd64 --tag "$image" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=${GITHUB_REF_NAME#v}" \
+            --label "org.opencontainers.image.licenses=MIT" .
+          docker run --rm "$image" upload --help
+          docker run --rm "$image" download --help
+          docker run --rm --entrypoint ffmpeg "$image" -version
+          docker run --rm --entrypoint /app/.venv/bin/python "$image" -c \
+            'from importlib.metadata import version; import cryptg, telegram_upload; assert telegram_upload.__version__ == version("telegram-upload-next")'
+          docker save "$image" | gzip > "$RUNNER_TEMP/container.tar.gz"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: linux-amd64-image
+          path: ${{ runner.temp }}/container.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+
+  publish-container:
+    needs: [build, build-container]
+    runs-on: ubuntu-latest
+    environment: ghcr
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: linux-amd64-image
+      - run: docker load --input container.tar.gz
+      - name: Push verified image
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_REF_NAME#v}"
+          docker logout ghcr.io
+
+  publish-pypi:
+    needs: [build, build-container]
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: python-distributions
+          path: dist
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.7"
+      - name: Publish checked distributions to PyPI
+        working-directory: dist
+        run: |
+          sha256sum -c SHA256SUMS.txt
+          uv --no-config publish --trusted-publishing always \
+            --publish-url https://upload.pypi.org/legacy/ \
+            --check-url https://pypi.org/simple/ \
+            telegram_upload_next-*.whl telegram_upload_next-*.tar.gz
+
+  publish-github:
+    needs: [publish-pypi, publish-container]
+    runs-on: ubuntu-latest
+    environment: github-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: python-distributions
+          path: dist
+      - name: Publish GitHub release
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum -c SHA256SUMS.txt
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            flags=(--prerelease --latest=false)
+          fi
+          if assets=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name'); then
+            for file in *.whl *.tar.gz SHA256SUMS.txt; do
+              if grep -Fxq -- "$file" <<< "$assets"; then
+                gh release download "$GITHUB_REF_NAME" --pattern "$file" --output "$RUNNER_TEMP/$file"
+                cmp "$file" "$RUNNER_TEMP/$file"
+              else
+                gh release upload "$GITHUB_REF_NAME" -- "$file"
+              fi
+            done
+            gh release edit "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" \
+              --notes-file release-notes.md "${flags[@]}"
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
+              --notes-file release-notes.md "${flags[@]}" -- *.whl *.tar.gz SHA256SUMS.txt
+          fi

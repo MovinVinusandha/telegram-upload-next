@@ -1,11 +1,15 @@
+import os
 import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from io import BytesIO
 from unittest.mock import patch, MagicMock, call
 
 from telethon.tl.types import DocumentAttributeFilename
 
-from telegram_upload.download_files import pipe_file, CHUNK_FILE_SIZE, JoinStrategyBase, UnionJoinStrategy, \
+from telegram_upload.exceptions import TelegramUploadDataLoss
+from telegram_upload.transfer.download import pipe_file, CHUNK_FILE_SIZE, JoinStrategyBase, UnionJoinStrategy, \
     get_join_strategy, DownloadFile, KeepDownloadSplitFiles, JoinDownloadSplitFiles
 
 
@@ -45,7 +49,7 @@ class TestUnionJoinStrategy(unittest.TestCase):
             base_name = UnionJoinStrategy.get_base_name(mock_download_file)
             self.assertEqual("file", base_name)
 
-    @patch("telegram_upload.download_files.JoinStrategyBase.add_download_file")
+    @patch("telegram_upload.transfer.download.JoinStrategyBase.add_download_file")
     def test_add_download_file(self, mock_add_download_file: MagicMock):
         mock_download_file = MagicMock(file_name="file.tar.gz")
         strategy = UnionJoinStrategy()
@@ -68,37 +72,51 @@ class TestUnionJoinStrategy(unittest.TestCase):
             mock_download_file = MagicMock(file_name_extension="tar")
             self.assertFalse(strategy.is_applicable(mock_download_file))
 
-    @patch('builtins.open')
-    @patch('telegram_upload.download_files.os')
-    @patch('telegram_upload.download_files.pipe_file')
-    def test_join_download_files(self, mock_pipe_file: MagicMock, mock_os: MagicMock, mock_open: MagicMock):
-        strategy = UnionJoinStrategy()
-        download_files = [
-            MagicMock(file_name="file.01", downloaded_file_name="file.01", file_name_extension="01"),
-            MagicMock(file_name="file.00", downloaded_file_name="file.00", file_name_extension="00"),
-        ]
-        strategy.download_files = list(download_files)
-        with self.subTest("Test successful join"):
-            strategy.join_download_files()
-            mock_pipe_file.assert_has_calls([
-                call("file.00", mock_open.return_value.__enter__.return_value),
-                call("file.01", mock_open.return_value.__enter__.return_value),
-            ])
-            mock_os.remove.assert_has_calls([call("file.00"), call("file.01")])
-            mock_os.path.lexists.assert_has_calls([call("file.00"), call("file.01")], any_order=True)
-            mock_open.assert_called_once_with("file", "wb")
-        with self.subTest("Test join with missing files"):
-            strategy.download_files = [download_files[0]]
-            mock_open.reset_mock()
-            strategy.join_download_files()
-            mock_open.assert_not_called()
+    def test_join_download_files(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        for mode in ('join', 'gap', 'duplicate', 'short part', 'collision'):
+            with self.subTest(mode=mode):
+                folder = root / mode
+                folder.mkdir()
+                first = folder / 'file.00'
+                second = folder / ('file.02' if mode == 'gap' else 'file.01')
+                first.write_bytes(b'foo')
+                second.write_bytes(b'bar')
+                output = folder / 'file'
+                strategy = UnionJoinStrategy()
+                for path in (second, first):
+                    strategy.add_download_file(MagicMock(
+                        file_name=path.name, downloaded_file_name=str(path), file_name_extension=path.suffix[1:],
+                        size=4 if mode == 'short part' else 3,
+                    ))
+                if mode == 'duplicate':
+                    strategy.add_download_file(strategy.download_files[0])
+                with patch('telegram_upload.transfer.download.os.getcwd', return_value=str(folder)):
+                    if mode == 'collision':
+                        output.write_bytes(b'original')
+                        with self.assertRaises(TelegramUploadDataLoss):
+                            strategy.join_download_files()
+                        self.assertEqual(output.read_bytes(), b'original')
+                    else:
+                        strategy.join_download_files()
+                self.assertEqual(strategy.joined, mode == 'join')
+                self.assertEqual(first.exists(), mode != 'join')
+                self.assertEqual(second.exists(), mode != 'join')
+                if mode == 'join':
+                    self.assertEqual(output.read_bytes(), b'foobar')
+                elif mode != 'collision':
+                    self.assertFalse(output.exists())
+                self.assertEqual(set(os.listdir(folder)),
+                                 {path.name for path in (first, second, output) if path.exists()})
 
 
 class TestGetJoinStrategy(unittest.TestCase):
     def test_get_join_strategy(self):
         mock_download_file = MagicMock()
         strategies = [MagicMock()]
-        with patch("telegram_upload.download_files.JOIN_STRATEGIES", strategies):
+        with patch("telegram_upload.transfer.download.JOIN_STRATEGIES", strategies):
             strategy = get_join_strategy(mock_download_file)
             self.assertEqual(strategies[0].return_value, strategy)
             strategies[0].is_applicable.assert_called_once_with(mock_download_file)
@@ -171,7 +189,7 @@ class TestKeepDownloadSplitFiles(unittest.TestCase):
 
 
 class TestJoinDownloadSplitFiles(unittest.TestCase):
-    @patch("telegram_upload.download_files.get_join_strategy")
+    @patch("telegram_upload.transfer.download.get_join_strategy")
     def test_get_iterator_without_strategy(self, mock_get_join_strategy: MagicMock):
         """Test a download file without a valid strategy. The file is outside the supported
         files to unzip.
@@ -183,7 +201,7 @@ class TestJoinDownloadSplitFiles(unittest.TestCase):
         self.assertIsInstance(download_files[0], DownloadFile)
         self.assertEqual(mock_messages[0], download_files[0].message)
 
-    @patch("telegram_upload.download_files.get_join_strategy")
+    @patch("telegram_upload.transfer.download.get_join_strategy")
     def test_get_iterator_with_strategy(self, mock_get_join_strategy: MagicMock):
         """Test two related download files with a valid strategy. The files are unzipped."""
         mock_messages = [MagicMock(), MagicMock()]
@@ -196,7 +214,7 @@ class TestJoinDownloadSplitFiles(unittest.TestCase):
         mock_strategy.add_download_file.assert_called_once_with(download_files[1])
         mock_strategy.join_download_files.assert_called_once()
 
-    @patch("telegram_upload.download_files.get_join_strategy")
+    @patch("telegram_upload.transfer.download.get_join_strategy")
     def test_get_iterator_with_strategy_and_other_file(self, mock_get_join_strategy: MagicMock):
         """Test two related download files with a valid strategy, and other unsupported file.
         Unzip the latest download file after detect an unsupported file.

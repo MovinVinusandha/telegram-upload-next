@@ -1,7 +1,7 @@
 * telegram-upload version:
 * Python version:
 * Operating System:
-* Dependencies list (run `pip freeze`):
+* Dependencies list (run `uv pip freeze`):
 
 ### Description
 

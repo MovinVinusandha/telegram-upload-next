@@ -1,63 +1,39 @@
-.. highlight:: console
-
 ============
 Installation
 ============
 
+Install from the fork
+---------------------
 
-Stable release
---------------
+The fork supports CPython 3.8 through 3.14. Python 3.14 is the default
+for development.
 
-To install telegram-upload, run these commands in your terminal:
+Install `uv <https://docs.astral.sh/uv/getting-started/installation/>`_,
+then clone the repository and sync dependencies::
 
-.. code-block:: console
+    git clone https://github.com/MovinVinusandha/telegram-upload-next.git
+    cd telegram-upload-next
+    uv python install 3.14
+    uv sync --locked
+    uv run telegram-upload --help
+    uv run telegram-download --help
 
-    $ sudo pip3 install -U telegram-upload
-
-This is the preferred method to install telegram-upload, as it will always install the most recent stable release.
-
-If you don't have `pip`_ installed, this `Python installation guide`_ can guide
-you through the process.
-
-.. _pip: https://pip.pypa.io
-.. _Python installation guide: http://docs.python-guide.org/en/latest/starting/installation/
-
-
-Other releases
---------------
-You can install other versions from Pypi using::
-
-    $ pip install telegram-upload==<version>
-
-For versions that are not in Pypi (it is a development version)::
-
-    $ pip install git+https://github.com/Nekmo/telegram-upload.git@<branch>#egg=telegram_upload
-
-
-If you do not have git installed::
-
-    $ pip install https://github.com/Nekmo/telegram-upload/archive/<branch>.zip
+Use ``uv sync --locked --no-dev`` for a runtime-only environment.
+Pass ``--python VERSION`` to use another supported Python version.
+Use ``uv build`` to create a wheel and source distribution locally.
 
 Docker
-======
-Run telegram-upload without installing it on your system using Docker. Instead of ``telegram-upload``
-and ``telegram-download`` you should use ``upload`` and ``download``. Usage::
+------
 
+The image uses Python 3.14 and includes FFmpeg. Build it locally and mount
+directories for your files and configuration::
 
-    docker run -v <files_dir>:/files/
-               -v <config_dir>:/config/
-               -it nekmo/telegram-upload:master
-               <command> <args>
+    docker build -t telegram-upload-next .
+    mkdir -p config
+    docker run --rm -it -u "$(id -u):$(id -g)" \
+        -v "$PWD:/files" -v "$PWD/config:/config" \
+        telegram-upload-next upload file_to_upload.txt
 
-* ``<files_dir>``: Upload or download directory.
-* ``<config_dir>``: Directory that will be created to store the telegram-upload configuration.
-  It is created automatically.
-* ``<command>``: ``upload`` and ``download``.
-* ``<args>``: ``telegram-upload`` and ``telegram-download`` arguments.
-
-For example::
-
-    docker run -v /media/data/:/files/
-               -v $PWD/config:/config/
-               -it nekmo/telegram-upload:master
-               upload file_to_upload.txt
+Use ``download`` for downloads. Both commands accept the same options as
+their host equivalents. The mounted directories must be writable by the
+container user.

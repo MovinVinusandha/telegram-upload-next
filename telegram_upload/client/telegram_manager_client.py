@@ -1,26 +1,24 @@
 import getpass
-import json
-import os
 import re
 import sys
-from distutils.version import StrictVersion
 from typing import Union
-from urllib.parse import urlparse
 
 import click
-from telethon.errors import ApiIdInvalidError
+import telethon.sync  # noqa: F401 - enables synchronous Telethon calls
+from telethon.errors import ApiIdInvalidError, PhoneNumberInvalidError, UpdateAppToLoginError
 from telethon.network import ConnectionTcpMTProxyRandomizedIntermediate
-from telethon.tl.types import DocumentAttributeFilename, User, InputPeerUser
-from telethon.version import __version__ as telethon_version
+from telethon.tl.types import User, InputPeerUser
 
+from telegram_upload.client.proxy import (
+    PROXY_ENVIRONMENT_VARIABLE_NAMES as PROXY_ENVIRONMENT_VARIABLE_NAMES,
+    get_proxy_environment_variable as get_proxy_environment_variable,
+    parse_proxy_string as parse_proxy_string,
+)
 from telegram_upload.client.telegram_download_client import TelegramDownloadClient
 from telegram_upload.client.telegram_upload_client import TelegramUploadClient
-from telegram_upload.config import SESSION_FILE
-from telegram_upload.exceptions import TelegramProxyError, InvalidApiFileError
-
-if StrictVersion(telethon_version) >= StrictVersion('1.0'):
-    import telethon.sync  # noqa
-
+from telegram_upload.config import SESSION_FILE, load_config
+from telegram_upload.exceptions import InvalidApiFileError, TelegramUploadError
+from telegram_upload.transfer.download import get_message_file_attribute as get_message_file_attribute
 
 if sys.version_info < (3, 8):
     cached_property = property
@@ -29,63 +27,24 @@ else:
 
 
 BOT_USER_MAX_FILE_SIZE = 52428800  # 50MB
-USER_MAX_FILE_SIZE = 2097152000  # 2GB
-PREMIUM_USER_MAX_FILE_SIZE = 4194304000  # 4GB
+# Telegram app configuration allows 4,000 or 8,000 parts of up to 512 KiB each.
+USER_MAX_FILE_SIZE = 4_000 * 512 * 1024
+PREMIUM_USER_MAX_FILE_SIZE = 8_000 * 512 * 1024
 USER_MAX_CAPTION_LENGTH = 1024
 PREMIUM_USER_MAX_CAPTION_LENGTH = 2048
-PROXY_ENVIRONMENT_VARIABLE_NAMES = [
-    'TELEGRAM_UPLOAD_PROXY',
-    'HTTPS_PROXY',
-    'HTTP_PROXY',
-]
-
-
-def get_message_file_attribute(message):
-    return next(filter(lambda x: isinstance(x, DocumentAttributeFilename),
-                       message.document.attributes), None)
 
 
 def phone_match(value):
-    match = re.match(r'\+?[0-9.()\[\] \-]+', value)
-    if match is None:
-        raise ValueError('{} is not a valid phone'.format(value))
-    return value
-
-
-def get_proxy_environment_variable():
-    for env_name in PROXY_ENVIRONMENT_VARIABLE_NAMES:
-        if env_name in os.environ:
-            return os.environ[env_name]
-
-
-def parse_proxy_string(proxy: Union[str, None]):
-    if not proxy:
-        return None
-    proxy_parsed = urlparse(proxy)
-    if not proxy_parsed.scheme or not proxy_parsed.hostname or not proxy_parsed.port:
-        raise TelegramProxyError('Malformed proxy address: {}'.format(proxy))
-    if proxy_parsed.scheme == 'mtproxy':
-        return ('mtproxy', proxy_parsed.hostname, proxy_parsed.port, proxy_parsed.username)
-    try:
-        import socks
-    except ImportError:
-        raise TelegramProxyError('pysocks module is required for use HTTP/socks proxies. '
-                                 'Install it using: pip install pysocks')
-    proxy_type = {
-        'http': socks.HTTP,
-        'socks4': socks.SOCKS4,
-        'socks5': socks.SOCKS5,
-    }.get(proxy_parsed.scheme)
-    if proxy_type is None:
-        raise TelegramProxyError('Unsupported proxy type: {}'.format(proxy_parsed.scheme))
-    return (proxy_type, proxy_parsed.hostname, proxy_parsed.port, True,
-            proxy_parsed.username, proxy_parsed.password)
+    value = value.strip()
+    number = re.sub(r'[^0-9]', '', value)
+    if not re.fullmatch(r'\+?[0-9.()\[\] \-]+', value) or not re.fullmatch(r'[1-9][0-9]{0,14}', number):
+        raise ValueError('Enter an international phone number with its country code (for example, +441234567890).')
+    return '+' + number
 
 
 class TelegramManagerClient(TelegramUploadClient, TelegramDownloadClient):
     def __init__(self, config_file, proxy=None, **kwargs):
-        with open(config_file) as f:
-            config = json.load(f)
+        config = load_config(config_file)
         self.config_file = config_file
         proxy = proxy if proxy is not None else get_proxy_environment_variable()
         proxy = parse_proxy_string(proxy)
@@ -97,7 +56,7 @@ class TelegramManagerClient(TelegramUploadClient, TelegramDownloadClient):
 
     def start(
             self,
-            phone=lambda: click.prompt('Please enter your phone', type=phone_match),
+            phone=lambda: click.prompt('Please enter your phone number with its country code', type=phone_match),
             password=lambda: getpass.getpass('Please enter your password: '),
             *,
             bot_token=None, force_sms=False, code_callback=None,
@@ -107,6 +66,12 @@ class TelegramManagerClient(TelegramUploadClient, TelegramDownloadClient):
                                  first_name=first_name, last_name=last_name, max_attempts=max_attempts)
         except ApiIdInvalidError:
             raise InvalidApiFileError(self.config_file)
+        except PhoneNumberInvalidError as error:
+            raise TelegramUploadError('Telegram rejected the phone number. Check the country code and number.') from error
+        except UpdateAppToLoginError as error:
+            raise TelegramUploadError(
+                'Telegram requires a newer login client. Rebuild the Docker image or update your installation.'
+            ) from error
 
     @cached_property
     def me(self) -> Union[User, InputPeerUser]:

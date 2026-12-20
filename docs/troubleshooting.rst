@@ -17,19 +17,23 @@ Database is locked
 Telegram-upload is already running, or an old process **has locked the session** (``telegram-upload.session``). Only one
 Telegram-upload session can be run at a time.
 
-**If you need to run Telegram-upload multiple times anyway**, you need to duplicate the session and config files:
-
-1. Copy the session file (``~/.config/telegram-upload.session``) to another path.
-2. Copy the configuration file (``~/.config/telegram-upload.json``) to another path.
-3. Edit this file and add the path to session file like this: ``{"api_id": 0, "api_hash":
-   "...", "session": "/path/to/telegram-upload.json"}``.
-4. Run using ``--config /path/to/telegram-upload.json``.
+For concurrent runs, give each process its own Telegram session. Copy the configuration file, set a different
+``session`` path inside each copy, and pass it with ``--config``. Sign in separately for each new session.
 
 If you are sure that Telegram-upload is not running, search for the process that is blocking the file::
 
     fuser ~/.config/telegram-upload.session
 
 As a last resort, you can restart your machine.
+
+Telegram session errors
+-----------------------
+If Telegram reports a revoked session or an unregistered authorization key, set a new ``session`` path in your
+configuration and sign in again. In Docker, put the new session under the mounted ``/config`` directory.
+
+If you see ``Server replied with a wrong session ID``, Telethon discarded a response intended for a different
+session. If transfers are affected, check for another process or machine sharing the session file and check your
+proxy settings. See the `Telethon FAQ <https://docs.telethon.dev/en/stable/quick-references/faq.html#what-does-server-replied-with-a-wrong-session-id-mean>`_.
 
 .. _troubleshooting_429_errors:
 
@@ -59,18 +63,13 @@ Read more about the parallel chunks in the :ref:`upload_benchmark` section.
 
 Telegram-upload does not work! An error occurs when executing it
 -----------------------------------------------------------------
-Telegram-upload is not tested with all versions of all dependencies it uses. If you have installed Telegram-upload
-on your system (using root) maybe some existing dependency is on an incompatible version. You can try updating the
-dependencies carefully::
+Restore the project environment to the versions in the lockfile::
 
-    $ pip install -U telegram-upload Telethon hachoir cryptg click
+    $ uv sync --locked
 
-To avoid errors it is recommended to use `virtualenvs <https://docs.python-guide.org/dev/virtualenvs/>`_.
+Before asking for help, remember to find out if `the issue already exists <https://github.com/MovinVinusandha/telegram-upload-next/issues>`_. If you open a ticket remember to paste your system dependencies on the issue::
 
-Before asking for help, remember to find out if `the issue already exists <https://github
-.com/Nekmo/telegram-upload/issues>`_. If you open a ticket remember to paste your system dependencies on the issue::
-
-    $ pip freeze
+    $ uv pip freeze
 
 Some problems may not be related to Telegram-upload. If possible, `Google before asking <https://google.com/>`_.
 

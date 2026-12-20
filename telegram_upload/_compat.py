@@ -1,12 +1,11 @@
-import collections
-import sys
+from collections.abc import AsyncIterator
 
 import typing
 
 try:
-    from os import scandir
+    from os import scandir as scandir
 except ImportError:
-    from scandir import scandir
+    from scandir import scandir as scandir
 
 
 # https://pypi.org/project/asyncio_utils/
@@ -21,7 +20,7 @@ async def anext(iterator: typing.AsyncIterator[typing.Any], *args, **kwargs
                      ``StopAsyncIteration`` will not be raised and the
                      ``default`` will be returned.
 
-    :raises TypeError:  If the input is not a :class:`collections.AsyncIterator`
+    :raises TypeError:  If the input is not a :class:`collections.abc.AsyncIterator`
 
 
     Example::
@@ -45,7 +44,7 @@ async def anext(iterator: typing.AsyncIterator[typing.Any], *args, **kwargs
 
 
     """
-    if not isinstance(iterator, collections.AsyncIterator):
+    if not isinstance(iterator, AsyncIterator):
         raise TypeError(f'Not an AsyncIterator: {iterator}')
 
     use_default = False
