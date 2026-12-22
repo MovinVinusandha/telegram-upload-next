@@ -12,7 +12,7 @@ from unittest.mock import patch, mock_open, Mock, MagicMock, call
 
 from hachoir.metadata.metadata import MultipleMetadata, RootMetadata
 from telethon import types
-from telethon.errors import AuthKeyUnregisteredError, FloodPremiumWaitError, FloodWaitError, RPCError, \
+from telethon.errors import AuthKeyUnregisteredError, FloodPremiumWaitError, RPCError, \
     SessionRevokedError
 
 from telegram_upload.client.telegram_upload_client import TelegramUploadClient
@@ -159,27 +159,24 @@ class TestTelegramUploadClient(IsolatedAsyncioTestCase):
                 entity, file, thumb=None, file_size=file.file_size, caption="sample", force_document=False,
                 progress_callback=AnyArg(), attributes=[]
             )
-        original_send_file_message = self.client._send_file_message
-        with self.subTest("Test send one file with one flood retry"), patch('time.sleep') as mock_sleep:
-            wait = 1
+    def test_send_one_file_does_not_replay_ambiguous_or_permanent_failures(self):
+        for error in (ConnectionResetError(), RPCError(None, "permanent")):
+            with self.subTest(error=error), File(Mock(max_caption_length=200), self.upload_file_path) as file:
+                self.client.send_file.reset_mock()
+                self.client.send_file.side_effect = error
+                with self.assertRaises(type(error)) as result:
+                    self.client.send_one_file("foo", file)
+                self.assertIs(result.exception, error)
+                self.client.send_file.assert_called_once()
 
-            self.client._send_file_message = MagicMock()
-            self.client._send_file_message.side_effect = [FloodWaitError(None, wait), original_send_file_message]
-            entity = 'foo'
-            file = File(MagicMock(), self.upload_file_path)
-            self.client.send_one_file(entity, file, False, None)
-            self.client._send_file_message.assert_has_calls([call(entity, file, None, AnyArg())] * 2)
-            mock_sleep.assert_called_once_with(wait)
-        with self.subTest("Test send one file with rpcError"):
-            def fail_after_read(entity, file, thumb, progress):
-                self.assertEqual(file.read(1), b't')
-                raise RPCError(None, "")
-
-            self.client._send_file_message = MagicMock(side_effect=fail_after_read)
-            entity = 'foo'
-            file = File(MagicMock(), self.upload_file_path)
-            self.client.send_one_file(entity, file, False, None, 3)
-            self.client._send_file_message.assert_has_calls([call(entity, file, None, AnyArg())] * 4)
+    def test_unconfirmed_upload_keeps_source_and_is_not_resent(self):
+        self.client.send_file.return_value = None
+        file = File(Mock(max_caption_length=200), self.upload_file_path, thumbnail=False)
+        with self.assertRaisesRegex(TelegramUploadDataLoss, "did not confirm"):
+            self.client.send_files("me", [file], delete_on_success=True)
+        self.client.send_file.assert_called_once()
+        self.assertTrue(file.closed)
+        self.assertTrue(Path(self.upload_file_path).exists())
 
     def test_send_files(self):
         with self.subTest("Test send files"):

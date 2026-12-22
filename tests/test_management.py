@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock
 
+import pytest
 from telethon.tl.types import DocumentAttributeFilename, User
 
 from ._compat import patch
@@ -13,6 +14,27 @@ from click.testing import CliRunner
 from telegram_upload.cli.commands import upload, download, get_file_display_name
 
 directory = os.path.dirname(os.path.abspath(__file__))
+
+
+@pytest.mark.parametrize("command", [upload, download])
+@pytest.mark.parametrize("option", ["--retries", "--max-flood-wait"])
+def test_invalid_transfer_retry_options_are_rejected_before_login(command, option):
+    with patch("telegram_upload.cli.commands.TelegramManagerClient") as client:
+        result = CliRunner().invoke(command, [option, "-1"])
+
+    assert result.exit_code == 2
+    assert option in result.output
+    client.assert_not_called()
+
+
+@pytest.mark.parametrize("command", [upload, download])
+def test_transfer_retry_options_configure_client(command):
+    with patch("telegram_upload.cli.commands.TelegramManagerClient") as factory:
+        result = CliRunner().invoke(command, ["--config", "test.json", "--retries", "0", "--max-flood-wait", "17"])
+
+    assert result.exit_code == 0, result.output
+    args = factory.return_value.configure_transfer_retries.call_args.args
+    assert args[:2] == (0, 17)
 
 
 class TestGetFileDisplayName(unittest.TestCase):
