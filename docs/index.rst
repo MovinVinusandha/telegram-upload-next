@@ -5,28 +5,29 @@ The per-file upload limit is 4,000 MiB for Premium users and 2,000 MiB for free 
 Movin Vinusandha maintains telegram-upload-next as an independent fork of telegram-upload.
 
 
-See :doc:`installation` to set up the fork with uv.
+Start with the :doc:`guide` for installation, examples, command options, and troubleshooting.
 
-
-Contents
---------
 
 .. toctree::
+   :caption: User documentation
    :maxdepth: 2
-   :glob:
 
-   installation
-   readme
-   usage
+   guide
    caption_format
    supported_file_types
-   upload_benchmark
-   troubleshooting
-   contributing
-   authors
-   history
+
+.. toctree::
+   :caption: Performance
+   :maxdepth: 1
+
+   benchmarks/upload_benchmark
+
+.. toctree::
+   :caption: Project and releases
+   :maxdepth: 1
+
+   project/readme
+   project/contributing
+   project/authors
+   project/history
    release-1.0.0-beta.1
-
-
-..
-   _ modules

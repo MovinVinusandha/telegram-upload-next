@@ -40,7 +40,7 @@ sorting = ["natsort"]
 
 [project.urls]
 Repository = "https://github.com/MovinVinusandha/telegram-upload-next"
-Documentation = "https://github.com/MovinVinusandha/telegram-upload-next/tree/main/docs"
+Documentation = "https://github.com/MovinVinusandha/telegram-upload-next/blob/main/docs/user-guide.md"
 Issues = "https://github.com/MovinVinusandha/telegram-upload-next/issues"
 Upstream = "https://github.com/Nekmo/telegram-upload"
 
