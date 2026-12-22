@@ -217,10 +217,32 @@ Both commands support HTTP, SOCKS4, SOCKS5, and MTProto proxies. Use `--proxy 's
 | --- | --- | --- |
 | `TELEGRAM_UPLOAD_PARALLEL_UPLOAD_BLOCKS` | 4 | Concurrent upload chunks. Try 2 if Telegram frequently rate-limits uploads. |
 | `TELEGRAM_UPLOAD_PARALLEL_DOWNLOAD_BLOCKS` | 10 | Concurrent download chunks. |
-| `TELEGRAM_UPLOAD_MAX_RECONNECT_RETRIES` | 5 | Upload reconnection retry limit. |
-| `TELEGRAM_UPLOAD_MIN_RECONNECT_WAIT` | 2 | Initial upload reconnect delay in seconds. |
-| `TELEGRAM_UPLOAD_RECONNECT_TIMEOUT` | 5 | Upload reconnect timeout in seconds. |
+| `TELEGRAM_UPLOAD_MAX_RECONNECT_RETRIES` | 3 | Default for `telegram-upload --retries`. An explicit flag takes precedence. |
+| `TELEGRAM_UPLOAD_MIN_RECONNECT_WAIT` | 2 | Initial upper bound for the connection retry delay in seconds. |
+| `TELEGRAM_UPLOAD_RECONNECT_TIMEOUT` | 5 | Timeout for reopening the main connection during a retry, in seconds. |
 | `FFMPEG_COMMAND` | Platform default | FFmpeg executable used for thumbnails and cover art. |
+
+## Transfer retries and rate limits
+
+Both transfer commands allow three additional application retries per eligible Telegram request by default.
+Use `--retries 0` to disable this layer. Temporary connection errors during a file-part request retry that
+same part. The delay grows exponentially with jitter and is capped at 30 seconds. Telethon still handles
+its own connection recovery and eligible temporary Telegram server errors.
+
+```sh
+telegram-upload --retries 4 --max-flood-wait 90 report.pdf
+telegram-download --history --retries 2 --max-flood-wait 30
+```
+
+After login, the transfer commands take over Telegram FloodWait handling from Telethon. An eligible request
+can wait up to 60 seconds total by default. The wait uses Telegram's requested duration and consumes one
+retry. Use `--max-flood-wait 0` to stop immediately on a rate limit. Longer waits stop the command with an
+error. Already in-flight requests may finish while new requests wait. Press Ctrl+C to interrupt a delay.
+
+Permission and argument errors, missing files, and local write failures are skipped or reported without an application retry.
+When the result of sending a file or album is unclear, check Telegram before running the command again.
+An explicit FloodWait rejection can be retried using the same Telegram message identifiers. Only complete
+downloads are written to the final path. A new invocation starts the download from the beginning.
 
 ## Docker
 
