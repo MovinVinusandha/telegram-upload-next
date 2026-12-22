@@ -12,6 +12,7 @@ from telethon.tl.types import User
 
 from telegram_upload.cli.interactive import show_checkboxlist, show_radiolist
 from telegram_upload.client import TelegramManagerClient
+from telegram_upload.client.transfer_client import DEFAULT_MAX_FLOOD_WAIT, DEFAULT_RETRIES
 from telegram_upload.config import default_config, CONFIG_FILE
 from telegram_upload.transfer.download import KeepDownloadSplitFiles, JoinDownloadSplitFiles, get_message_file_attribute
 from telegram_upload.exceptions import SESSION_ERRORS, catch
@@ -116,6 +117,11 @@ class MutuallyExclusiveOption(click.Option):
         return ', '.join([x.replace('_', '-') for x in self.mutually_exclusive])
 
 
+def _report_transfer_retry(attempt, retries, delay, flood_wait):
+    reason = "Telegram rate limit" if flood_wait else "Temporary connection failure"
+    click.echo(f"{reason}. Retry {attempt}/{retries} in {delay:g} seconds.", err=True)
+
+
 @click.command()
 @click.argument('files', nargs=-1)
 @click.option('--to', default=None, help='Phone number, username, invite link or "me" (saved messages). '
@@ -148,14 +154,30 @@ class MutuallyExclusiveOption(click.Option):
               help='Use interactive mode.')
 @click.option('--sort', is_flag=True,
               help='Sort files by name before upload it. Install the natsort Python package for natural sorting.')
+@click.option(
+    "--retries",
+    type=click.IntRange(min=0),
+    default=DEFAULT_RETRIES,
+    show_default=True,
+    envvar="TELEGRAM_UPLOAD_MAX_RECONNECT_RETRIES",
+    help="Additional retries per eligible request. Use 0 to disable application retries.",
+)
+@click.option(
+    "--max-flood-wait",
+    type=click.IntRange(min=0),
+    default=DEFAULT_MAX_FLOOD_WAIT,
+    show_default=True,
+    help="Maximum automatic Telegram rate-limit wait in seconds per request. Use 0 to disable waiting.",
+)
 def upload(files, to, config, delete_on_success, print_file_id, force_file, forward, directories, large_files, caption,
-           no_thumbnail, thumbnail_file, proxy, album, interactive, sort):
+           no_thumbnail, thumbnail_file, proxy, album, interactive, sort, retries, max_flood_wait):
     """Upload one or more files to Telegram using your personal account.
     The per-file upload limit is 2,000 MiB for free users and 4,000 MiB for Premium users.
     By default, they will be saved in your saved messages.
     """
     client = TelegramManagerClient(config or default_config(), proxy=proxy)
     client.start()
+    client.configure_transfer_retries(retries, max_flood_wait, _report_transfer_retry)
     if interactive and not files:
         click.echo('Select the local files to upload:')
         click.echo('[SPACE] Select file [ENTER] Next step')
@@ -216,7 +238,22 @@ def upload(files, to, config, delete_on_success, print_file_id, force_file, forw
               help='Use interactive mode.')
 @click.option('--history', is_flag=True, cls=MutuallyExclusiveOption, mutually_exclusive=['interactive'],
               help='Scan the full chat history for files.')
-def download(from_, config, delete_on_success, proxy, split_files, interactive, history=False):
+@click.option(
+    "--retries",
+    type=click.IntRange(min=0),
+    default=DEFAULT_RETRIES,
+    show_default=True,
+    help="Additional retries per eligible request. Use 0 to disable application retries.",
+)
+@click.option(
+    "--max-flood-wait",
+    type=click.IntRange(min=0),
+    default=DEFAULT_MAX_FLOOD_WAIT,
+    show_default=True,
+    help="Maximum automatic Telegram rate-limit wait in seconds per request. Use 0 to disable waiting.",
+)
+def download(from_, config, delete_on_success, proxy, split_files, interactive, history=False,
+             retries=DEFAULT_RETRIES, max_flood_wait=DEFAULT_MAX_FLOOD_WAIT):
     """Download files from a chat, defaulting to Saved Messages.
 
     Queue mode stops at the first message without a file. Use --history to scan older messages.
@@ -224,6 +261,7 @@ def download(from_, config, delete_on_success, proxy, split_files, interactive, 
     """
     client = TelegramManagerClient(config or default_config(), proxy=proxy)
     client.start()
+    client.configure_transfer_retries(retries, max_flood_wait, _report_transfer_retry)
     if not interactive and not from_:
         from_ = 'me'
     elif isinstance(from_, str)  and from_.lstrip("-+").isdigit():
