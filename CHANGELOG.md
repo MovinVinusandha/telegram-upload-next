@@ -8,6 +8,10 @@ This project is an independently maintained fork of [Nekmo/telegram-upload](http
 
 ### [Unreleased]
 
+#### Added
+
+- Added `telegram-message` for sending and forwarding text messages, with plain text, Markdown, and HTML formatting and interactive destination selection. Based on the proposal by Mohammad Mahdi Samei (@Msameim181) in [upstream PR #269](https://github.com/Nekmo/telegram-upload/pull/269).
+
 ### [1.0.0-beta.1] - 2026-12-20
 
 First independent beta release.

@@ -19,6 +19,7 @@ Contents
    readme
    usage
    caption_format
+   telegram-message
    supported_file_types
    upload_benchmark
    troubleshooting

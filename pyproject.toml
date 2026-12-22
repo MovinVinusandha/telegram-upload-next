@@ -47,6 +47,7 @@ Upstream = "https://github.com/Nekmo/telegram-upload"
 [project.scripts]
 telegram-upload = "telegram_upload.cli.commands:upload_cli"
 telegram-download = "telegram_upload.cli.commands:download_cli"
+telegram-message = "telegram_upload.cli.commands:message_cli"
 
 [dependency-groups]
 dev = ["pytest", "pytest-cov", "ruff"]
