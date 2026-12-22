@@ -14,6 +14,7 @@ Start with the :doc:`guide` for installation, examples, command options, and tro
 
    guide
    caption_format
+   telegram-message
    supported_file_types
 
 .. toctree::
