@@ -7,13 +7,15 @@ import sys
 from glob import glob
 
 import click
+from telethon.errors import FloodWaitError, RPCError
 from telethon.tl.types import User
 
 from telegram_upload.cli.interactive import show_checkboxlist, show_radiolist
 from telegram_upload.client import TelegramManagerClient
+from telegram_upload.client.transfer_client import DEFAULT_MAX_FLOOD_WAIT, DEFAULT_RETRIES
 from telegram_upload.config import default_config, CONFIG_FILE
 from telegram_upload.transfer.download import KeepDownloadSplitFiles, JoinDownloadSplitFiles, get_message_file_attribute
-from telegram_upload.exceptions import catch
+from telegram_upload.exceptions import SESSION_ERRORS, catch
 from telegram_upload.transfer.upload import NoDirectoriesFiles, RecursiveFiles, NoLargeFiles, SplitFiles, is_valid_file
 from telegram_upload.utils import async_to_sync, amap, sync_to_async_iterator
 
@@ -115,6 +117,11 @@ class MutuallyExclusiveOption(click.Option):
         return ', '.join([x.replace('_', '-') for x in self.mutually_exclusive])
 
 
+def _report_transfer_retry(attempt, retries, delay, flood_wait):
+    reason = "Telegram rate limit" if flood_wait else "Temporary connection failure"
+    click.echo(f"{reason}. Retry {attempt}/{retries} in {delay:g} seconds.", err=True)
+
+
 @click.command()
 @click.argument('files', nargs=-1)
 @click.option('--to', default=None, help='Phone number, username, invite link or "me" (saved messages). '
@@ -147,14 +154,30 @@ class MutuallyExclusiveOption(click.Option):
               help='Use interactive mode.')
 @click.option('--sort', is_flag=True,
               help='Sort files by name before upload it. Install the natsort Python package for natural sorting.')
+@click.option(
+    "--retries",
+    type=click.IntRange(min=0),
+    default=DEFAULT_RETRIES,
+    show_default=True,
+    envvar="TELEGRAM_UPLOAD_MAX_RECONNECT_RETRIES",
+    help="Additional retries per eligible request. Use 0 to disable application retries.",
+)
+@click.option(
+    "--max-flood-wait",
+    type=click.IntRange(min=0),
+    default=DEFAULT_MAX_FLOOD_WAIT,
+    show_default=True,
+    help="Maximum automatic Telegram rate-limit wait in seconds per request. Use 0 to disable waiting.",
+)
 def upload(files, to, config, delete_on_success, print_file_id, force_file, forward, directories, large_files, caption,
-           no_thumbnail, thumbnail_file, proxy, album, interactive, sort):
+           no_thumbnail, thumbnail_file, proxy, album, interactive, sort, retries, max_flood_wait):
     """Upload one or more files to Telegram using your personal account.
     The per-file upload limit is 2,000 MiB for free users and 4,000 MiB for Premium users.
     By default, they will be saved in your saved messages.
     """
     client = TelegramManagerClient(config or default_config(), proxy=proxy)
     client.start()
+    client.configure_transfer_retries(retries, max_flood_wait, _report_transfer_retry)
     if interactive and not files:
         click.echo('Select the local files to upload:')
         click.echo('[SPACE] Select file [ENTER] Next step')
@@ -215,7 +238,22 @@ def upload(files, to, config, delete_on_success, print_file_id, force_file, forw
               help='Use interactive mode.')
 @click.option('--history', is_flag=True, cls=MutuallyExclusiveOption, mutually_exclusive=['interactive'],
               help='Scan the full chat history for files.')
-def download(from_, config, delete_on_success, proxy, split_files, interactive, history=False):
+@click.option(
+    "--retries",
+    type=click.IntRange(min=0),
+    default=DEFAULT_RETRIES,
+    show_default=True,
+    help="Additional retries per eligible request. Use 0 to disable application retries.",
+)
+@click.option(
+    "--max-flood-wait",
+    type=click.IntRange(min=0),
+    default=DEFAULT_MAX_FLOOD_WAIT,
+    show_default=True,
+    help="Maximum automatic Telegram rate-limit wait in seconds per request. Use 0 to disable waiting.",
+)
+def download(from_, config, delete_on_success, proxy, split_files, interactive, history=False,
+             retries=DEFAULT_RETRIES, max_flood_wait=DEFAULT_MAX_FLOOD_WAIT):
     """Download files from a chat, defaulting to Saved Messages.
 
     Queue mode stops at the first message without a file. Use --history to scan older messages.
@@ -223,6 +261,7 @@ def download(from_, config, delete_on_success, proxy, split_files, interactive, 
     """
     client = TelegramManagerClient(config or default_config(), proxy=proxy)
     client.start()
+    client.configure_transfer_retries(retries, max_flood_wait, _report_transfer_retry)
     if not interactive and not from_:
         from_ = 'me'
     elif isinstance(from_, str)  and from_.lstrip("-+").isdigit():
@@ -242,13 +281,76 @@ def download(from_, config, delete_on_success, proxy, split_files, interactive, 
     client.download_files(from_, download_files, delete_on_success)
 
 
+def _message_destination(value):
+    # Leave international phone numbers as strings for Telethon's contact lookup.
+    if re.fullmatch(r"-?[0-9]+", value):
+        return int(value)
+    return value
+
+
+@click.command()
+@click.argument("messages", nargs=-1, required=True)
+@click.option("--to", help="Username, chat ID, international phone number, or chat link. Defaults to Saved Messages.")
+@click.option("--config", help=f"Configuration file to use. Defaults to {CONFIG_FILE}.")
+@click.option(
+    "-pm",
+    "--parse-mode",
+    type=click.Choice(["text", "markdown", "html"], case_sensitive=False),
+    default="text",
+    show_default=True,
+    help="Formatting to apply to each message.",
+)
+@click.option("-f", "--forward", multiple=True, help="Forward each sent message to this chat. Repeat for more chats.")
+@click.option("-p", "--proxy", help="Proxy URL. Supports HTTP, SOCKS4, SOCKS5, and MTProto.")
+@click.option("-i", "--interactive", is_flag=True, help="Choose the destination in the terminal.")
+def message(messages, to, config, parse_mode, forward, proxy, interactive):
+    """Send one or more text messages using your Telegram account."""
+    if any(not text.strip() for text in messages):
+        raise click.UsageError("Messages must contain text.")
+
+    destination = _message_destination(to) if to is not None else "me"
+    forward_destinations = tuple(_message_destination(value) for value in forward)
+    client = TelegramManagerClient(config or default_config(), proxy=proxy)
+    client.start()
+    if interactive and to is None:
+        click.echo("Select the recipient dialog of the messages:")
+        click.echo("[SPACE] Select dialog [ENTER] Send")
+        destination = async_to_sync(interactive_select_dialog(client))
+        if destination is None:
+            return
+
+    mode = None if parse_mode == "text" else parse_mode
+    for index, text in enumerate(messages, start=1):
+        sent_message = None
+        try:
+            sent_message = client.send_message(destination, text, parse_mode=mode)
+            if sent_message is None:
+                raise click.ClickException(f"Telegram did not confirm delivery of message {index}.")
+            for chat in forward_destinations:
+                if client.forward_messages(chat, sent_message) is None:
+                    raise click.ClickException(f"Message {index} was sent, but Telegram did not confirm forwarding.")
+        except SESSION_ERRORS:
+            raise
+        except (RPCError, ValueError, OSError) as error:
+            if sent_message is None:
+                failure = f"Could not send message {index}."
+            else:
+                failure = f"Message {index} was sent, but forwarding failed."
+            if isinstance(error, FloodWaitError):
+                failure += f" Telegram requested a wait of {error.seconds} seconds."
+            else:
+                failure += f" ({type(error).__name__})"
+            raise click.ClickException(failure) from error
+
+
 upload_cli = catch(upload)
 download_cli = catch(download)
+message_cli = catch(message)
 
 
 def main():
     sys.argv[0] = re.sub(r'(-script\.pyw|\.exe)?$', '', sys.argv[0])
-    commands = {'upload': upload_cli, 'download': download_cli}
+    commands = {'upload': upload_cli, 'download': download_cli, 'message': message_cli}
     if len(sys.argv) < 2:
         sys.stderr.write('A command is required. Available commands: {}\n'.format(
             ', '.join(commands)
