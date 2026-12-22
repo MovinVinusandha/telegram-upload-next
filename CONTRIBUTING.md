@@ -20,11 +20,11 @@ uv run --locked ruff format --check .
 
 Use `uv run pytest tests/test_cli.py` to run a subset of tests. To check coverage, run `uv run pytest --cov=telegram_upload --cov-report=term-missing`.
 
-CI tests CPython 3.8 through 3.14. To reproduce those checks locally, run the following from the repository root.
+CI tests CPython 3.8 through 3.15. To reproduce those checks locally, run the following from the repository root.
 
 ```sh
-uv python install 3.8 3.9 3.10 3.11 3.12 3.13 3.14
-for python_version in 3.8 3.9 3.10 3.11 3.12 3.13 3.14; do
+uv python install 3.8 3.9 3.10 3.11 3.12 3.13 3.14 3.15
+for python_version in 3.8 3.9 3.10 3.11 3.12 3.13 3.14 3.15; do
   uv run --locked --python "$python_version" pytest &&
     uv run --locked --python "$python_version" telegram-upload --help &&
     uv run --locked --python "$python_version" telegram-download --help &&
@@ -47,12 +47,12 @@ Use the paths above for new imports. The previous module paths remain available 
 
 ## Prepare and publish a release
 
-Set the PEP 440 package version in `pyproject.toml`, update `uv.lock` with `uv lock`, and add a dated entry under Independent Release History. For this release, the package version is `1.0.0b1`, the Git tag and GitHub release are `v1.0.0-beta.1`, and the container tag is `1.0.0-beta.1`. For future versions, use `X.Y.Z` or `X.Y.ZaN`, `X.Y.ZbN`, or `X.Y.ZrcN` in Python metadata and `vX.Y.Z` or `vX.Y.Z-alpha.N`, `vX.Y.Z-beta.N`, or `vX.Y.Z-rc.N` for Git tags.
+Set the PEP 440 package version in `pyproject.toml`, update `uv.lock` with `uv lock`, and add a dated entry under Independent Release History. For this release, the package version is `1.0.0b2`, the Git tag and GitHub release are `v1.0.0-beta.2`, and the container tag is `1.0.0-beta.2`. For future versions, use `X.Y.Z` or `X.Y.ZaN`, `X.Y.ZbN`, or `X.Y.ZrcN` in Python metadata and `vX.Y.Z` or `vX.Y.Z-alpha.N`, `vX.Y.Z-beta.N`, or `vX.Y.Z-rc.N` for Git tags.
 
 Build verification installs both distributions into separate clean environments and writes `SHA256SUMS.txt` beside them. Run the credential-free checks locally from the repository root.
 
 ```sh
-uv run --no-project --python 3.14 python .github/scripts/check-release.py tag v1.0.0-beta.1
+uv run --no-project --python 3.14 python .github/scripts/check-release.py tag v1.0.0-beta.2
 scratch=$(mktemp -d)
 bash .github/scripts/build-release.sh "$scratch/dist"
 (cd "$scratch/dist" && sha256sum -c SHA256SUMS.txt)
@@ -75,7 +75,7 @@ bash .github/scripts/build-release.sh "$scratch/dist"
 
 ### TestPyPI and production
 
-After approval, merge the release work through `dev` into `main` using the repository's branch review process. GitHub requires a manual workflow to exist on the default branch before it can be dispatched. For this first release, merge the workflow before running it, and wait for it to succeed before pushing the release tag.
+After approval, merge the release work through `dev` into `main` using the repository's branch review process. GitHub requires a manual workflow to exist on the default branch before it can be dispatched. Wait for the TestPyPI workflow to succeed before pushing the release tag.
 
 ```sh
 gh workflow run test-publish.yml --ref main
@@ -92,9 +92,9 @@ uv export --locked --no-dev --no-emit-project --output-file "$scratch/runtime.tx
 uv --no-config pip install --python "$scratch/venv/bin/python" \
   --default-index https://pypi.org/simple/ --require-hashes -r "$scratch/runtime.txt"
 uv --no-config pip install --python "$scratch/venv/bin/python" \
-  --no-deps --default-index https://test.pypi.org/simple/ 'telegram-upload-next==1.0.0b1'
+  --no-deps --default-index https://test.pypi.org/simple/ 'telegram-upload-next==1.0.0b2'
 uv pip check --python "$scratch/venv/bin/python"
-(cd "$scratch" && venv/bin/telegram-upload --help && venv/bin/telegram-download --help)
+(cd "$scratch" && venv/bin/telegram-upload --help && venv/bin/telegram-download --help && venv/bin/telegram-message --help)
 ```
 
 Once TestPyPI verification and [the live Telegram checklist](https://github.com/MovinVinusandha/telegram-upload-next/blob/main/docs/release-1.0.0-beta.1.md#maintainer-live-transfer-checklist) pass, tag the tested commit on `main` and push the tag after approval.
@@ -102,8 +102,8 @@ Once TestPyPI verification and [the live Telegram checklist](https://github.com/
 ```sh
 git switch main
 git pull --ff-only origin main
-git tag -a v1.0.0-beta.1 -m 'Release 1.0.0-beta.1'
-git push origin refs/tags/v1.0.0-beta.1
+git tag -a v1.0.0-beta.2 -m 'Release 1.0.0-beta.2'
+git push origin refs/tags/v1.0.0-beta.2
 gh run list --workflow release.yml --limit 1
 gh run watch RELEASE_RUN_ID --exit-status
 ```

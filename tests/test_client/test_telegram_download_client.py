@@ -4,7 +4,7 @@ import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch, mock_open, Mock, MagicMock, call
+from unittest.mock import patch, mock_open, Mock, MagicMock, call, AsyncMock
 
 from telethon.tl.types import DocumentAttributeFilename
 
@@ -89,12 +89,13 @@ class TestTelegramDownloadClient(unittest.TestCase):
             self.client.download_files('foo', [m])
 
     @patch("telegram_upload.client.telegram_download_client.TelegramDownloadClient._iter_download_chunk_tasks")
-    @patch("telegram_upload.client.telegram_download_client.asyncio.wait")
+    @patch("telegram_upload.client.telegram_download_client.asyncio.gather", new_callable=AsyncMock)
     @unittest.skipIf(sys.version_info < (3, 8), "object MagicMock can't be used in 'await' expression")
-    def test_download_file(self, mock_wait: MagicMock, mock_iter_download_chunk_tasks: MagicMock):
+    def test_download_file(self, mock_gather: MagicMock, mock_iter_download_chunk_tasks: MagicMock):
         mock_iter_download_chunk_tasks.return_value = [
             MagicMock(**{"result.return_value": f"foo{i}".encode("utf-8")}) for i in range(2)
         ]
+        mock_gather.return_value = [b"foo0", b"foo1"]
         mock_input_location = MagicMock()
         mock_file = MagicMock()
         mock_progress_callback = MagicMock()
@@ -108,7 +109,7 @@ class TestTelegramDownloadClient(unittest.TestCase):
         mock_iter_download_chunk_tasks.assert_called_once_with(
             mock_input_location, part_size * 1024, None, None, file_size,
         )
-        mock_wait.assert_called_once_with(mock_iter_download_chunk_tasks.return_value)
+        mock_gather.assert_awaited_once_with(*mock_iter_download_chunk_tasks.return_value)
 
     @patch('telegram_upload.client.telegram_download_client.PARALLEL_DOWNLOAD_BLOCKS', 2)
     def test_publish_only_complete_download(self):
@@ -141,6 +142,37 @@ class TestTelegramDownloadClient(unittest.TestCase):
                 else:
                     self.assertEqual(list(Path(directory).iterdir()), [output])
                     self.assertEqual(output.read_bytes(), expected)
+
+    @patch('telegram_upload.client.telegram_download_client.PARALLEL_DOWNLOAD_BLOCKS', 2)
+    def test_failed_download_cancels_sibling_and_preserves_output(self):
+        async def download(output):
+            started = asyncio.Event()
+            cancelled = asyncio.Event()
+            failure = ConnectionResetError('first chunk failed')
+
+            async def chunk(location, *, offset, **kwargs):
+                if offset == 0:
+                    await started.wait()
+                    raise failure
+                started.set()
+                try:
+                    await asyncio.Future()
+                finally:
+                    cancelled.set()
+                yield b'unreachable'
+
+            self.client._iter_download = chunk
+            with self.assertRaises(ConnectionResetError) as result:
+                await self.client._download_file(None, output, file_size=8192, part_size_kb=4)
+            self.assertIs(result.exception, failure)
+            self.assertTrue(cancelled.is_set())
+
+        with TemporaryDirectory() as directory:
+            output = Path(directory) / 'download.bin'
+            output.write_bytes(b'existing')
+            asyncio.run(download(output))
+            self.assertEqual(list(Path(directory).iterdir()), [output])
+            self.assertEqual(output.read_bytes(), b'existing')
 
     @patch("telegram_upload.client.telegram_download_client.TelegramDownloadClient.loop")
     @patch("telegram_upload.client.telegram_download_client.TelegramDownloadClient._iter_download")
