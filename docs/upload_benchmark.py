@@ -3,8 +3,7 @@ import asyncio
 import json
 import os
 import time
-from itertools import groupby
-from pathlib import Path
+from itertools import groupby, chain
 from statistics import mean, median
 from tempfile import NamedTemporaryFile
 from typing import Callable, Optional, TypedDict, List, cast
@@ -12,6 +11,7 @@ from typing import Callable, Optional, TypedDict, List, cast
 import click
 from tabulate import tabulate
 from telethon.tl.patched import Message
+import matplotlib.pyplot as plt
 
 from telegram_upload.transfer.captions import FileSize
 from telegram_upload.client import TelegramManagerClient
@@ -29,8 +29,6 @@ BENCHMARKS = {
 PARALLELS = range(1, 11)
 DEFAULT_PARALLEL = 4
 RESULTS_FILE = 'upload_benchmark.json'
-REPORT_FILE = 'upload_benchmark.rst'
-RESULTS_MARKER = '.. benchmark-results-start\n'
 
 
 class BenchmarkResultBreakdown(TypedDict):
@@ -145,8 +143,9 @@ def benchmark_file_size(client: TelegramManagerClient, size: int, repeats: int =
     }
 
 
-def format_rst_size_table(key: int, grouped: List[BenchmarkResult]) -> str:
-    """Format the benchmark results for one file size."""
+def save_rst_size_table(key: int, grouped: List[BenchmarkResult]):
+    """Save a table with the benchmark results for a specific size in RST format"""
+    filesize = FileSize(key)
     maximum = max([x["benchmark"]["maximum"] for x in grouped])
     minimum = min([x["benchmark"]["minimum"] for x in grouped])
     average = mean([x["benchmark"]["average"] for x in grouped])
@@ -162,34 +161,32 @@ def format_rst_size_table(key: int, grouped: List[BenchmarkResult]) -> str:
                 f"{FileSize(key / x['benchmark']['median']).for_humans}/s",
             ] for x in grouped
         ],
-        headers=["Parallel", "Minimum", "Maximum", "Average", "Median", "Speed"],
+        headers=["Parallel", "Minimum", "Maximum", "Average", "Median", "Speed (MiB/s)"],
         tablefmt="rst", floatfmt=".3f"
     )
-    return (
-        f"{table}\n\n"
-        f"* **Minimum time:** {minimum:.2f} sec. ({FileSize(key / minimum).for_humans}/s)\n"
-        f"* **Maximum time:** {maximum:.2f} sec. ({FileSize(key / maximum).for_humans}/s)\n"
-        f"* **Average time:** {average:.2f} sec. ({FileSize(key / average).for_humans}/s)\n"
-        f"* **Median time:** {median_:.2f} sec. ({FileSize(key / median_).for_humans}/s)\n"
-    )
+    with open(f"benchmark_{filesize.for_humans.replace(' ', '_')}.rst", 'w') as file:
+        output = f"{table}\n\n" \
+                 f"* **Minimum time:** {minimum:.2f} sec. ({FileSize(key / minimum).for_humans}/s)\n" \
+                 f"* **Maximum time:** {maximum:.2f} sec. ({FileSize(key / maximum).for_humans}/s)\n" \
+                 f"* **Average time:** {average:.2f} sec. ({FileSize(key / average).for_humans}/s)\n" \
+                 f"* **Median time:** {median_:.2f} sec. ({FileSize(key / median_).for_humans}/s)\n"
+        file.write(output)
 
 
-def format_rst_runs(results: List[BenchmarkResult]) -> str:
-    """Format every recorded upload attempt."""
-    return tabulate(
-        [
-            [
-                FileSize(result["size"]).for_humans,
-                str(result["parallel"]) + (" chunks" if result["parallel"] > 1 else " chunk"),
-                f"{duration:.2f} sec.",
-                f"{FileSize(result['size'] / duration).for_humans}/s",
-            ]
-            for result in results
-            for duration in result["benchmark"]["times"]
-        ],
+def save_rst_table(results: List[BenchmarkResult]):
+    """Save a table with the benchmark results in RST format"""
+    table = tabulate(
+        chain(*[[[
+            FileSize(x["size"]).for_humans,
+            str(x["parallel"]) + (" chunks" if x["parallel"] > 1 else " chunk"),
+            f"{t:.2f} sec.",
+            f"{FileSize(x['size'] / t).for_humans}/s",
+        ] for t in x["benchmark"]["times"]] for x in results]),
         headers=["Filesize", "Parallel", "Time", "Speed"],
         tablefmt="rst", floatfmt=".3f"
     )
+    with open(f"benchmark_full.rst", 'w') as file:
+        file.write(table)
 
 
 @click.group()
@@ -227,8 +224,6 @@ def benchmark(repeats, benchmark, parallel, results_file):
 @click.option('--results-file', '-f', default=RESULTS_FILE, type=click.Path(exists=True, dir_okay=False),
               help='JSON results file')
 def graphs(results_file):
-    import matplotlib.pyplot as plt
-
     with open(results_file, 'r') as file:
         results: List[BenchmarkResult] = json.load(file)
     results_grouped = groupby(results, lambda x: x["size"])
@@ -258,25 +253,11 @@ def graphs(results_file):
 def rst(results_file):
     with open(results_file, 'r') as file:
         results: List[BenchmarkResult] = json.load(file)
-    report = Path(__file__).with_name(REPORT_FILE).read_text(encoding="utf-8")
-    introduction, marker, _ = report.partition(RESULTS_MARKER)
-    if not marker:
-        raise click.ClickException(f"Missing results marker in {REPORT_FILE}")
-
-    sections = []
-    results.sort(key=lambda result: (result["size"], result["parallel"]))
-    for size, grouped in groupby(results, key=lambda result: result["size"]):
-        label = FileSize(size).for_humans
-        title = f"{label} results"
-        chart = f"benchmark_{label.replace(' ', '_')}.png"
-        table = format_rst_size_table(size, list(grouped))
-        sections.append(
-            f"{title}\n{'-' * len(title)}\n\n{table}\n"
-            f".. image:: {chart}\n    :width: 100%\n    :alt: Upload timing chart for {label}\n"
-        )
-
-    sections.append(f"Individual runs\n---------------\n\n{format_rst_runs(results)}\n")
-    Path(REPORT_FILE).write_text(f"{introduction}{marker}\n" + "\n".join(sections), encoding="utf-8")
+    results_grouped = groupby(results, lambda x: x["size"])
+    for key, grouped in results_grouped:
+        grouped = list(grouped)
+        save_rst_size_table(key, grouped)
+    save_rst_table(results)
 
 
 if __name__ == '__main__':

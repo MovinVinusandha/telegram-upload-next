@@ -4,10 +4,10 @@ build-backend = "hatchling.build"
 
 [project]
 name = "telegram-upload-next"
-version = "1.0.0b2"
+version = "1.0.0b1"
 description = "Upload files up to 4,000 MiB and download files using your Telegram account."
 readme = "README.md"
-requires-python = ">=3.8"
+requires-python = ">=3.8,<3.15"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Nekmo", email = "contacto@nekmo.com" }]
@@ -25,7 +25,6 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
-    "Programming Language :: Python :: 3.15",
 ]
 dependencies = [
     "telethon>=1.46,<2",
@@ -41,14 +40,13 @@ sorting = ["natsort"]
 
 [project.urls]
 Repository = "https://github.com/MovinVinusandha/telegram-upload-next"
-Documentation = "https://github.com/MovinVinusandha/telegram-upload-next/blob/main/docs/user-guide.md"
+Documentation = "https://github.com/MovinVinusandha/telegram-upload-next/tree/main/docs"
 Issues = "https://github.com/MovinVinusandha/telegram-upload-next/issues"
 Upstream = "https://github.com/Nekmo/telegram-upload"
 
 [project.scripts]
 telegram-upload = "telegram_upload.cli.commands:upload_cli"
 telegram-download = "telegram_upload.cli.commands:download_cli"
-telegram-message = "telegram_upload.cli.commands:message_cli"
 
 [dependency-groups]
 dev = ["pytest", "pytest-cov", "ruff"]

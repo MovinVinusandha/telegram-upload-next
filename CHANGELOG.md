@@ -8,22 +8,6 @@ This project is an independently maintained fork of [Nekmo/telegram-upload](http
 
 ### [Unreleased]
 
-### [1.0.0-beta.2] - 2026-12-23
-
-#### Added
-
-- Added CPython 3.15 support and included it in the CI matrix.
-- Added configurable connection retries and bounded Telegram rate-limit waits to file uploads and downloads.
-- Added `telegram-message` for sending and forwarding text messages, with plain text, Markdown, and HTML formatting and interactive destination selection. Based on the proposal by Mohammad Mahdi Samei (@Msameim181) in [upstream PR #269](https://github.com/Nekmo/telegram-upload/pull/269).
-
-#### Changed
-
-- Consolidated installation, command examples, and troubleshooting in the user guide.
-
-#### Fixed
-
-- Avoid replaying an entire upload after an ambiguous send failure. Incomplete downloads keep any existing destination file intact.
-
 ### [1.0.0-beta.1] - 2026-12-20
 
 First independent beta release.

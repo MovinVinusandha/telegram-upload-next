@@ -1,24 +1,15 @@
 # -*- coding: utf-8 -*-
 
 """Exceptions for telegram-upload."""
-import asyncio
 import sys
 
 import click
-from telethon.errors import (
-    AuthKeyUnregisteredError,
-    FloodPremiumWaitError,
-    FloodWaitError,
-    RPCError,
-    SessionRevokedError,
-    SlowModeWaitError,
-)
+from telethon.errors import AuthKeyUnregisteredError, SessionRevokedError
 
 from telegram_upload.config import prompt_config
 
 
 SESSION_ERRORS = (AuthKeyUnregisteredError, SessionRevokedError)
-FLOOD_WAIT_ERRORS = (FloodWaitError, FloodPremiumWaitError, SlowModeWaitError)
 
 
 class ThumbError(Exception):
@@ -88,16 +79,7 @@ def catch(fn):
                       else 'Telegram reports an unregistered authorization key for this session.')
             click.echo(f'Error: {reason} Set a new session path in your config and sign in again.', err=True)
             sys.exit(1)
-        except FLOOD_WAIT_ERRORS as error:
-            click.echo(
-                f"Error: Telegram requested a wait of {error.seconds} seconds. Automatic waiting stopped.",
-                err=True,
-            )
-            sys.exit(1)
         except TelegramUploadError as e:
             sys.stderr.write('[Error] telegram-upload Exception:\n{}\n'.format(e))
             exit(e.error_code)
-        except (RPCError, ConnectionError, asyncio.TimeoutError) as error:
-            click.echo(f"Error: Telegram operation failed ({type(error).__name__}).", err=True)
-            sys.exit(1)
     return wrap

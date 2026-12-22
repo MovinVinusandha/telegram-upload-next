@@ -7,7 +7,6 @@
 ## Original Contributors
 
 - Christian Aguilera (@cristian64)
-- Mohammad Mahdi Samei (@Msameim181), who proposed `telegram-message`.
 
 ## Current Maintainer
 

@@ -13,7 +13,6 @@ from telethon import hints, TelegramClient, utils, helpers
 from telethon.client.downloads import MIN_CHUNK_SIZE
 from telethon.crypto import AES
 
-from telegram_upload.client.transfer_client import TransferClient
 from telegram_upload.transfer.progress import get_progress_bar
 from telegram_upload.transfer.download import DownloadFile
 from telegram_upload.exceptions import TelegramUploadDataLoss, TelegramUploadNoSpaceError
@@ -27,7 +26,7 @@ if sys.version_info < (3, 10):
 PARALLEL_DOWNLOAD_BLOCKS = get_environment_integer('TELEGRAM_UPLOAD_PARALLEL_DOWNLOAD_BLOCKS', 10)
 
 
-class TelegramDownloadClient(TransferClient):
+class TelegramDownloadClient(TelegramClient):
     def find_files(self, entity, *, history=False):
         for message in self.iter_messages(entity):
             if message.document:
@@ -112,14 +111,8 @@ class TelegramDownloadClient(TransferClient):
             # finish before launching another 10.
             download_tasks = self._iter_download_chunk_tasks(input_location, part_size, dc_id, msg_data, file_size)
             for tasks in grouper(PARALLEL_DOWNLOAD_BLOCKS, download_tasks):
-                try:
-                    parts = await asyncio.gather(*tasks)
-                except BaseException:
-                    for task in tasks:
-                        task.cancel()
-                    await asyncio.gather(*tasks, return_exceptions=True)
-                    raise
-                chunk = b''.join(filter(bool, parts))
+                await asyncio.wait(list(tasks))
+                chunk = b''.join(filter(bool, [task.result() for task in tasks]))
                 if not chunk:
                     break
                 if iv and key:
