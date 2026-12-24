@@ -1,8 +1,7 @@
 """Terminal reporting for a batch of transfers."""
 
 import asyncio
-import os
-import shutil
+import re
 import sys
 import time
 from collections import Counter
@@ -10,19 +9,38 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 
 import click
-from prompt_toolkit.utils import get_cwidth
+from rich import box
+from rich.console import Group
+from rich.live import Live
+from rich.panel import Panel
+from rich.progress_bar import ProgressBar
+from rich.table import Table
+from rich.text import Text
 
-from telegram_upload.exceptions import TelegramInvalidFile
+from telegram_upload import __version__
+from telegram_upload.terminal import console, supports_live
+
+from telegram_upload.exceptions import TelegramInvalidFile, TelegramUploadError
 from telegram_upload.utils import sizeof_fmt
 
 
-def fit_cells(text, width):
-    if get_cwidth(text) <= width:
-        return text
-    text = text[: width - 1]
-    while get_cwidth(text) >= width:
-        text = text[:-1]
-    return text + "…"
+STATE_STYLES = {
+    "Completed": "success",
+    "Failed": "error",
+    "Skipped": "warning",
+    "Cancelled": "warning",
+    "Retrying": "warning",
+    "FloodWait": "warning",
+    "Waiting": "warning",
+}
+
+
+def failure_reason(error):
+    if isinstance(error, TelegramUploadError):
+        return error.extra_body or type(error).__name__
+    if getattr(error, "seconds", None) is not None:
+        return f"Telegram requested a {error.seconds}s wait"
+    return type(error).__name__
 
 
 class TransferProgress:
@@ -33,9 +51,10 @@ class TransferProgress:
         self.index = index
         self.current = 0
         self.started = time.monotonic()
-        self.last_update = self.started
         self.first_byte = 0
         self.finished = False
+        self.state = "Preparing"
+        self.wait_until = None
 
     def __call__(self, current, total):
         if self.finished:
@@ -46,15 +65,14 @@ class TransferProgress:
             self.started = now
             self.first_byte = current
         self.current = current
+        self.state = self.batch.action
+        self.wait_until = None
         if total is not None:
             self.size = total
         if restarted:
             self.batch.write(self.line("Restarted", now))
-        if self.batch.interactive and (restarted or now - self.last_update >= 0.2):
-            self.last_update = now
-            self.batch.refresh(self, now)
 
-    def line(self, state, now, *, width=None):
+    def line(self, state, now):
         elapsed = now - self.started
         speed = (self.current - self.first_byte) / elapsed if elapsed > 0 else 0
         size = "?" if self.size is None else sizeof_fmt(self.size)
@@ -66,52 +84,49 @@ class TransferProgress:
             if speed:
                 eta = f"{max(0, self.size - self.current) / speed:.0f}s"
         overall = f"{self.index}/{self.batch.total}" if self.batch.total is not None else str(self.index)
-        if width is not None:
-            count = f"[{overall}] "
-            sizes = f" {sizeof_fmt(self.current)}/{size}"
-            rate = f" {sizeof_fmt(speed)}/s ETA {eta}"
-            for metrics in (count + percent + sizes + rate, count + percent + sizes, count + percent, percent):
-                remaining = width - len(metrics) - 1
-                if remaining >= min(8, get_cwidth(self.name)):
-                    return f"{metrics} {fit_cells(self.name, remaining)}"
-            remaining = width - len(percent) - 1
-            if remaining > 0:
-                return f"{percent} {fit_cells(self.name, remaining)}"
-            return fit_cells(percent, width)
         return (
             f"[{overall}] {state} {self.name} | {sizeof_fmt(self.current)}/{size} "
             f"({percent}) | {sizeof_fmt(speed)}/s | ETA {eta}"
         )
 
     def waiting(self):
-        self.batch.write(self.line("Waiting for album confirmation", time.monotonic()))
+        self.state = "Waiting"
+        self.batch.write(self.line("Waiting for album confirmation", time.monotonic()), style="warning")
 
-    def finish(self, state):
+    def finish(self, state, reason=None):
         if self.finished:
             return
         self.finished = True
         self.batch.active.remove(self)
         self.batch.counts[state] += 1
+        if state == "Failed":
+            self.batch.failures.append((self.name, reason))
         if state == "Completed":
             if self.size is not None:
                 self.current = self.size
             self.batch.bytes += self.current
-        self.batch.write(self.line(state, time.monotonic()))
+        message = self.line(state, time.monotonic())
+        if reason:
+            message += f" | {reason}"
+        self.batch.write(message, style=STATE_STYLES[state])
         self.batch.status()
 
 
 class TransferDisplay:
-    def __init__(self):
+    def __init__(self, action="Transferring"):
+        self.action = action
         self.stream = sys.stderr
-        self.interactive = self.stream.isatty()
+        self.console = console(file=self.stream)
+        self.interactive = supports_live(self.console)
+        self.live = None
+        self.total_size = None
         self.started = time.monotonic()
         self.active = []
         self.counts = Counter()
+        self.failures = []
         self.bytes = 0
         self.total = None
         self.index = 0
-        self.live_width = 0
-        self.live_rows = 0
         self.concurrency = 1
         self.current_transfer = ContextVar("current_transfer", default=None)
 
@@ -119,12 +134,17 @@ class TransferDisplay:
         return self
 
     def __exit__(self, exc_type, exc, traceback):
+        if self.live is not None:
+            self.live.stop()
+            self.live = None
         cancelled = isinstance(exc, (KeyboardInterrupt, asyncio.CancelledError, click.Abort))
         state = "Cancelled" if cancelled else "Failed"
+        if cancelled:
+            self.write("Cancellation requested.", style="warning")
         if isinstance(exc, TelegramInvalidFile) and exc.path is not None:
-            self.start(exc.path, None, announce=False).finish("Failed")
+            self.start(exc.path, None, announce=False).finish("Failed", str(exc))
         for item in self.active[:]:
-            item.finish(state)
+            item.finish(state, failure_reason(exc) if not cancelled else None)
         if cancelled and self.concurrency > 1 and self.total is not None:
             self.counts["Cancelled"] += max(0, self.total - sum(self.counts.values()))
         counts = ", ".join(
@@ -142,84 +162,172 @@ class TransferDisplay:
             counts += f", {total - processed} unprocessed"
         label = "file" if total == 1 else "files"
         interruption = " | interrupted" if cancelled else ""
-        self.write(
-            f"Transfer summary: {total} {label}"
-            f" | {counts} | {sizeof_fmt(self.bytes)} transferred | {time.monotonic() - self.started:.1f}s{interruption}"
+        elapsed = time.monotonic() - self.started
+        average = sizeof_fmt(self.bytes / elapsed if elapsed else 0)
+        if cancelled or self.counts["Cancelled"]:
+            outcome, style = "Cancelled", "warning"
+        elif self.counts["Failed"] or exc:
+            outcome, style = ("Partial success", "warning") if self.counts["Completed"] else ("Failed", "error")
+        elif self.counts["Skipped"] or processed < total:
+            outcome, style = "Completed with skips", "warning"
+        else:
+            outcome, style = "Completed", "success"
+        metrics = (
+            f"{total} {label} | {counts} | {sizeof_fmt(self.bytes)} transferred"
+            f" | {elapsed:.1f}s{interruption} | {average}/s average"
+        )
+        if self.interactive:
+            failures = [self.text(f"{name} | {reason}" if reason else name, "error") for name, reason in self.failures]
+            self.console.print(
+                Panel(
+                    Group(Text(metrics), *failures),
+                    title=f"Transfer summary · {outcome}" if self.unicode else f"Transfer summary - {outcome}",
+                    box=self.box,
+                    border_style=style,
+                )
+            )
+        else:
+            self.write(f"Transfer summary: {metrics} | {outcome}", style=style)
+
+    def header(self, chat, *, total_size=None, enabled=True):
+        self.total_size = total_size
+        if not self.interactive or not enabled:
+            return
+        # Phone-number destinations may include spaces, dashes, or parentheses.
+        label = str(chat)
+        if not re.fullmatch(r"(?:me|@[a-zA-Z0-9_]+|[a-zA-Z][a-zA-Z0-9_]*|-[0-9]+)", label):
+            label = "Selected chat"
+        label_count = "file" if self.total == 1 else "files"
+        count = "Unknown file count" if self.total is None else f"{self.total} {label_count}"
+        size = "" if total_size is None else f" | {sizeof_fmt(total_size)}"
+        self.console.print(
+            Panel(
+                Text(f"{self.action} | {label}\n{count}{size} | Concurrency {self.concurrency}"),
+                title=Text(f"telegram-upload-next {__version__}"),
+                border_style="info",
+                box=self.box,
+            )
         )
 
-    def terminal_width(self):
-        try:
-            columns = os.get_terminal_size(self.stream.fileno()).columns
-        except (OSError, ValueError):
-            columns = shutil.get_terminal_size().columns
-        return max(1, columns - 1)
+    @property
+    def box(self):
+        return box.ROUNDED if self.unicode else box.ASCII
 
     @property
-    def uses_live_rows(self):
-        return self.interactive and self.concurrency > 1 and os.environ.get("TERM") != "dumb"
+    def unicode(self):
+        return self.console.encoding.lower().startswith("utf")
 
-    def clear_live_rows(self):
-        if self.live_rows:
-            click.echo("\x1b[1A\r\x1b[2K" * self.live_rows, file=self.stream, nl=False, color=True)
-            self.live_rows = 0
-
-    def draw_live_rows(self, now):
-        if self.uses_live_rows and self.active:
-            width = self.terminal_width()
-            rows = [item.line("Transferring", now, width=width) for item in self.active]
-            click.echo("\n".join(rows), file=self.stream)
-            self.live_rows = len(rows)
+    def dashboard(self):
+        now = time.monotonic()
+        wide = self.console.width >= 76
+        table = Table.grid(expand=True, padding=(0, 1))
+        table.add_column(ratio=1, overflow="ellipsis" if self.unicode else "crop", no_wrap=True)
+        if wide:
+            table.add_column(width=12)
+        table.add_column()
+        speed = 0
+        for item in tuple(self.active):
+            state = item.state
+            wait_until = item.wait_until
+            if wait_until is not None:
+                remaining = wait_until - now
+                state = f"{state} {remaining:.0f}s" if remaining > 0 else self.action
+            elapsed = now - item.started
+            rate = (item.current - item.first_byte) / elapsed if elapsed > 0 else 0
+            if wait_until is None or wait_until <= now:
+                speed += rate
+            percent = "?" if item.size is None else f"{min(1, item.current / (item.size or 1)):.1%}"
+            name = self.text(item.name, STATE_STYLES.get(item.state, "info"))
+            if wide:
+                size = "?" if item.size is None else sizeof_fmt(item.size)
+                eta = f"{max(0, item.size - item.current) / rate:.0f}s" if item.size is not None and rate else "?"
+                bar = ProgressBar(total=item.size, completed=item.current, pulse=False, complete_style="cyan")
+                if not self.unicode:
+                    fill = min(12, 12 * item.current // (item.size or 1)) if item.size is not None else 0
+                    bar = Text("=" * fill + "-" * (12 - fill), style="info")
+                details = f"{percent} {sizeof_fmt(item.current)}/{size} {sizeof_fmt(rate)}/s ETA {eta} | {state}"
+                table.add_row(name, bar, Text(details))
+            else:
+                details = f"{percent} {state}" if self.console.width >= 30 or state != self.action else percent
+                table.add_row(name, Text(details))
+        current = self.bytes + sum(item.current for item in self.active)
+        overall = sizeof_fmt(current)
+        if self.total_size is not None:
+            fraction = min(1, current / self.total_size) if self.total_size else 0
+            overall += f"/{sizeof_fmt(self.total_size)} ({fraction:.1%})"
+        return Group(
+            table,
+            Text(f"{overall} | {sizeof_fmt(speed)}/s | {now - self.started:.1f}s", style="info"),
+            Text(self.status_line(), style="secondary"),
+        )
 
     @contextmanager
     def pause_live_rows(self):
-        self.clear_live_rows()
+        live = self.live
+        if live is not None:
+            live.stop()
+            self.live = None
         try:
             yield
         finally:
-            self.draw_live_rows(time.monotonic())
+            if live is not None:
+                self.live = live
+                live.start(refresh=True)
 
-    def refresh(self, item, now):
-        if self.uses_live_rows:
-            self.clear_live_rows()
-            self.draw_live_rows(now)
-        else:
-            width = self.terminal_width()
-            self.write(item.line("Transferring", now, width=width), live_width=width)
+    def start_live(self):
+        if not self.interactive:
+            return
+        if self.live is None:
+            if not self.active:
+                return
+            self.live = Live(
+                console=self.console,
+                get_renderable=self.dashboard,
+                transient=True,
+                refresh_per_second=4,
+                redirect_stdout=False,
+                redirect_stderr=True,
+            )
+            self.live.start(refresh=True)
 
-    def write(self, message, *, live_width=None):
-        self.clear_live_rows()
-        if self.live_width:
-            width = live_width if live_width is not None else self.terminal_width()
-            click.echo("\r" + " " * min(width, self.live_width) + "\r", file=self.stream, nl=False)
-            self.live_width = 0
-        if live_width is not None:
-            self.live_width = get_cwidth(message)
-        click.echo(message, file=self.stream, nl=live_width is None)
-        self.draw_live_rows(time.monotonic())
+    def text(self, message, style=""):
+        message = message.encode(self.console.encoding, "backslashreplace").decode(self.console.encoding)
+        return Text(message, style=style)
+
+    def write(self, message, *, style="info"):
+        self.console.print(self.text(message, style), soft_wrap=not self.interactive)
 
     def start(self, name, size, *, announce=True):
         self.index += 1
         item = TransferProgress(self, name, size, self.index)
         self.active.append(item)
         if announce:
-            if self.concurrency > 1:
-                self.current_transfer.set(item)
+            self.current_transfer.set(item)
             self.write(item.line("Starting", time.monotonic()))
             self.status()
+            self.start_live()
         return item
 
-    def status(self):
-        if self.concurrency == 1 or self.total is None:
-            return
+    def status_line(self):
         processed = sum(self.counts.values())
-        self.write(
-            f"Concurrency {self.concurrency} | {len(self.active)} active | "
-            f"{max(0, self.total - self.index)} waiting | {self.counts['Completed']} completed | "
-            f"{self.counts['Failed']} failed | {processed}/{self.total} processed"
+        waiting = "?" if self.total is None else max(0, self.total - self.index)
+        total = "?" if self.total is None else self.total
+        return (
+            f"Concurrency {self.concurrency} | {len(self.active)} active | {waiting} waiting | "
+            f"{self.counts['Completed']} completed | {self.counts['Failed']} failed | "
+            f"{self.counts['Cancelled']} cancelled | {processed}/{total} processed"
         )
+
+    def status(self):
+        if self.concurrency > 1 and self.total is not None and not self.interactive:
+            self.write(self.status_line())
 
     def retry(self, attempt, retries, delay, flood_wait):
         reason = "Waiting for Telegram rate limit" if flood_wait else "Retrying after connection failure"
         item = self.current_transfer.get()
-        name = f" for {item.name}" if item and not item.finished else ""
-        self.write(f"{reason}{name}. Retry {attempt}/{retries} in {delay:g}s.")
+        name = ""
+        if item and not item.finished:
+            name = f" for {item.name}"
+            item.state = "FloodWait" if flood_wait else "Retrying"
+            item.wait_until = time.monotonic() + delay
+        self.write(f"{reason}{name}. Retry {attempt}/{retries} in {delay:g}s.", style="warning")

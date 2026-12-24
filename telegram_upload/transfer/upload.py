@@ -5,7 +5,7 @@ import os
 from io import FileIO, SEEK_SET
 from typing import Optional, Union, TYPE_CHECKING
 
-import click
+from telegram_upload.terminal import write
 from hachoir.metadata.metadata import RootMetadata
 from hachoir.metadata.video import MP4Metadata
 from telethon.tl.types import DocumentAttributeVideo, DocumentAttributeFilename
@@ -177,7 +177,7 @@ class File(FileIO):
             try:
                 thumb = get_file_thumb(self.path)
             except ThumbError as e:
-                click.echo('{}'.format(e), err=True)
+                write('{}'.format(e), err=True, style="error")
         elif self.is_custom_thumbnail:
             if not isinstance(self._thumbnail, str):
                 raise TypeError('Invalid type for thumbnail: {}'.format(type(self._thumbnail)))

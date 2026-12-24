@@ -80,13 +80,14 @@ class TestTelegramManagerClient(unittest.TestCase):
         first_name = "first_name"
         last_name = "last_name"
         max_attempts = 3
+        code_callback = MagicMock(return_value="123456")
         TelegramManagerClient(config_file).start(
             phone, password, bot_token=bot_token, force_sms=force_sms, first_name=first_name, last_name=last_name,
-            max_attempts=max_attempts
+            max_attempts=max_attempts, code_callback=code_callback,
         )
         mock_start.assert_called_once_with(
             phone=phone, password=password, bot_token=bot_token, force_sms=force_sms, first_name=first_name,
-            last_name=last_name, max_attempts=max_attempts,
+            last_name=last_name, max_attempts=max_attempts, code_callback=code_callback,
         )
 
     @patch.object(TelegramManagerClient, '__init__', return_value=None)

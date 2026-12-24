@@ -18,6 +18,7 @@ from telegram_upload.client.telegram_download_client import TelegramDownloadClie
 from telegram_upload.client.telegram_upload_client import TelegramUploadClient
 from telegram_upload.config import SESSION_FILE, load_config
 from telegram_upload.exceptions import InvalidApiFileError, TelegramUploadError
+from telegram_upload.terminal import account_prompt
 from telegram_upload.transfer.download import get_message_file_attribute as get_message_file_attribute
 
 if sys.version_info < (3, 8):
@@ -61,9 +62,14 @@ class TelegramManagerClient(TelegramUploadClient, TelegramDownloadClient):
             *,
             bot_token=None, force_sms=False, code_callback=None,
             first_name='New User', last_name='', max_attempts=3):
+        if code_callback is None:
+            def code_callback():
+                return account_prompt("Enter the Telegram verification code", password=True)
+
         try:
             return super().start(phone=phone, password=password, bot_token=bot_token, force_sms=force_sms,
-                                 first_name=first_name, last_name=last_name, max_attempts=max_attempts)
+                                 code_callback=code_callback, first_name=first_name, last_name=last_name,
+                                 max_attempts=max_attempts)
         except ApiIdInvalidError:
             raise InvalidApiFileError(self.config_file)
         except PhoneNumberInvalidError as error:

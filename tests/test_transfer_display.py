@@ -4,6 +4,7 @@ from unittest.mock import Mock
 import pytest
 
 from telegram_upload.cli.transfer_display import TransferDisplay
+from telegram_upload.terminal import console
 from telegram_upload.client.telegram_download_client import TelegramDownloadClient
 from telegram_upload.client.telegram_upload_client import TelegramUploadClient
 
@@ -47,7 +48,7 @@ def test_cancelled_batch(capsys):
 
     output = capsys.readouterr().err
     assert "[2/3] Cancelled 'partial'" in output
-    assert "Waiting for Telegram rate limit. Retry 1/2 in 5s." in output
+    assert "Waiting for Telegram rate limit for 'partial'. Retry 1/2 in 5s." in output
     assert "1 skipped, 1 cancelled, 1 unprocessed | 0.0B transferred" in output
 
 
@@ -103,16 +104,21 @@ def test_narrow_tty_keeps_unicode_filename_and_progress(monkeypatch):
         def isatty(self):
             return True
 
+    monkeypatch.setenv("TERM", "xterm")
     now = 0
     stream = Terminal()
     monkeypatch.setattr("telegram_upload.cli.transfer_display.sys.stderr", stream)
     monkeypatch.setattr("telegram_upload.cli.transfer_display.time.monotonic", lambda: now)
     with TransferDisplay() as display:
-        monkeypatch.setattr(display, "terminal_width", lambda: 23)
+        display.console.width = 23
         item = display.start("資料-report-with-a-long-name.pdf", 100)
         now = 1
         item(50, 100)
-        live = stream.getvalue().splitlines()[-1]
+        frame_console = console()
+        frame_console.width = display.console.width
+        with frame_console.capture() as capture:
+            frame_console.print(display.dashboard())
+        live = capture.get().splitlines()[0]
         assert "50.0%" in live and "資料" in live
         assert get_cwidth(live) <= 23
 
@@ -126,7 +132,7 @@ def test_narrow_tty_keeps_unicode_filename_and_progress(monkeypatch):
         item(30, 100)
         assert "20.0B/s | ETA 4s" in item.line("Transferring", now)
         item.finish("Completed")
-    assert stream.getvalue().count("\r") == 6
+    assert display.live is None
 
 
 def test_album_interruption_before_confirmation(capsys):
@@ -167,36 +173,47 @@ def test_concurrent_tty_keeps_a_live_row_per_file(monkeypatch):
     monkeypatch.setenv("TERM", "xterm")
     monkeypatch.setattr("telegram_upload.cli.transfer_display.sys.stderr", terminal)
     monkeypatch.setattr("telegram_upload.cli.transfer_display.time.monotonic", lambda: now)
-    clear_row = "\x1b[1A\r\x1b[2K"
-
-    with TransferDisplay() as display:
+    with pytest.raises(KeyboardInterrupt), TransferDisplay("Uploading") as display:
         display.concurrency = 3
-        display.total = 3
-        monkeypatch.setattr(display, "terminal_width", lambda: 80)
-        first, second, third = [display.start(name, 100) for name in ("first", "second", "third")]
+        display.total = 5
+        display.console.width = 100
+        display.header("@example", total_size=500)
+        first, second, third = [display.start(name, 100) for name in ("first", "second", "[red]third")]
         now = 1
         first(20, 100)
         second(40, 100)
         third(60, 100)
-        rows = terminal.getvalue().split(clear_row)[-1].splitlines()
-        assert len(rows) == 3
-        assert "20.0%" in rows[0] and "'first'" in rows[0]
-        assert "40.0%" in rows[1] and "'second'" in rows[1]
-        assert "60.0%" in rows[2] and "'third'" in rows[2]
-
+        frame_console = console()
+        frame_console.width = display.console.width
+        with frame_console.capture() as capture:
+            frame_console.print(display.dashboard())
+        frame = capture.get()
+        for value in ("20.0%", "40.0%", "60.0%", "[red]third", "2 waiting", "120.0B/500.0B (24.0%)"):
+            assert value in frame
         second.finish("Completed")
-        rows = terminal.getvalue().split(clear_row)[-1].splitlines()
-        assert len(rows) == 3
-        assert "1 completed" in rows[0]
-        assert "'first'" in rows[1]
-        assert "'third'" in rows[2]
-
         with display.pause_live_rows():
-            terminal.write("Uploaded file ID\n")
-        rows = terminal.getvalue().split(clear_row)[-1].splitlines()
-        assert rows[0] == "Uploaded file ID"
-        assert "'first'" in rows[1]
-        assert "'third'" in rows[2]
+            assert display.live is None
+        assert display.live.is_started
+        raise KeyboardInterrupt
 
-    assert display.live_rows == 0
-    assert "Transfer summary:" in terminal.getvalue().splitlines()[-1]
+    assert display.live is None
+    output = terminal.getvalue()
+    assert "telegram-upload-next" in output and "@example" in output
+    assert "1 successful, 0 failed, 0 skipped, 4 cancelled" in output
+
+
+def test_no_color_and_dumb_terminal(monkeypatch, capsys):
+    from telegram_upload.terminal import console
+
+    monkeypatch.setenv("NO_COLOR", "")
+    monkeypatch.setenv("TERM", "dumb")
+    assert console().no_color
+    with TransferDisplay("Downloading") as display:
+        display.header("+441234567890")
+        item = display.start("[bold]file", 10)
+        item(5, 10)
+        item.finish("Failed", "No file was returned")
+    output = capsys.readouterr()
+    assert not output.out
+    assert "[bold]file" in output.err and "No file was returned" in output.err
+    assert "441234567890" not in output.err and "\x1b" not in output.err

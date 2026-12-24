@@ -4,19 +4,20 @@
 import os
 import re
 import sys
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from glob import glob
 
 import click
 
-from telegram_upload.cli.transfer_display import TransferDisplay
 from telethon.errors import FloodWaitError, RPCError
 from telethon.tl.types import User
 
 from telegram_upload.cli.interactive import show_checkboxlist, show_radiolist
+from telegram_upload.cli.transfer_display import TransferDisplay
 from telegram_upload.client import TelegramManagerClient
 from telegram_upload.client.transfer_client import DEFAULT_MAX_FLOOD_WAIT, DEFAULT_RETRIES
 from telegram_upload.config import default_config, CONFIG_FILE
+from telegram_upload.terminal import Command, write
 from telegram_upload.transfer.concurrent import MAX_CONCURRENT, transfer_limit
 from telegram_upload.transfer.download import KeepDownloadSplitFiles, JoinDownloadSplitFiles, get_message_file_attribute
 from telegram_upload.exceptions import SESSION_ERRORS, TelegramInvalidFile, catch
@@ -55,12 +56,12 @@ def concurrent_option(command):
 def effective_concurrency(requested, sequential=False):
     limit = transfer_limit(requested)
     if requested > MAX_CONCURRENT:
-        click.echo(
+        write(
             f"Warning: Maximum concurrent transfers is {MAX_CONCURRENT}. Requested {requested}; using {limit} instead.",
-            err=True,
+            err=True, style="warning",
         )
     if limit > 1 and sequential:
-        click.echo(f"Warning: {sequential} require sequential transfers; using 1.", err=True)
+        write(f"Warning: {sequential} require sequential transfers; using 1.", err=True, style="warning")
         return 1
     return limit
 
@@ -141,7 +142,7 @@ class MutuallyExclusiveOption(click.Option):
         return ', '.join([x.replace('_', '-') for x in self.mutually_exclusive])
 
 
-@click.command()
+@click.command(cls=Command, epilog="Example: telegram-upload --concurrent 2 '*.mp4'")
 @concurrent_option
 @click.argument('files', nargs=-1)
 @click.option('--to', default=None, help='Phone number, username, invite link or "me" (saved messages). '
@@ -204,20 +205,20 @@ def upload(files, to, config, delete_on_success, print_file_id, force_file, forw
     with ExitStack() as stack:
         stack.callback(client.disconnect)
         client.start()
-        display = stack.enter_context(TransferDisplay())
+        display = stack.enter_context(TransferDisplay("Uploading"))
         display.concurrency = limit
         client.transfer_display = display
         client.configure_transfer_retries(retries, max_flood_wait, display.retry)
         if interactive and not files:
-            click.echo('Select the local files to upload:')
-            click.echo('[SPACE] Select file [ENTER] Next step')
+            write('Select the local files to upload:')
+            write('[SPACE] Select file [ENTER] Next step')
             files = async_to_sync(interactive_select_local_files())
         if interactive and not files:
             # No files selected. Exiting.
             return
         if interactive and to is None:
-            click.echo('Select the recipient dialog of the files:')
-            click.echo('[SPACE] Select dialog [ENTER] Next step')
+            write('Select the recipient dialog of the files:')
+            write('[SPACE] Select dialog [ENTER] Next step')
             to = async_to_sync(interactive_select_dialog(client))
         elif to is None:
             to = 'me'
@@ -229,7 +230,7 @@ def upload(files, to, config, delete_on_success, print_file_id, force_file, forw
             display.total = len(paths)
 
         def valid(file):
-            if is_valid_file(file, lambda message: click.echo(message, err=True)):
+            if is_valid_file(file, lambda message: write(message, err=True, style="warning")):
                 return True
             display.start(file, None, announce=False).finish("Skipped")
             return False
@@ -245,11 +246,15 @@ def upload(files, to, config, delete_on_success, print_file_id, force_file, forw
             thumbnail = thumbnail_file
         else:
             thumbnail = None
+        total_size = None
         if limit > 1:
             files = list(files)
+            total_size = 0
             display.total = len(files) + display.index
             for path in files:
-                if os.path.getsize(path) > client.max_file_size:
+                size = os.path.getsize(path)
+                total_size += size
+                if size > client.max_file_size:
                     raise TelegramInvalidFile(f'"{path}" file is too large for Telegram.', path=path)
             display.status()
 
@@ -266,6 +271,11 @@ def upload(files, to, config, delete_on_success, print_file_id, force_file, forw
             files = sorted(files, key=lambda x: x.name)
         if isinstance(files, list):
             display.total = len(files) + display.index
+            try:
+                total_size = sum(file.file_size for file in files)
+            except OSError:
+                total_size = None
+        display.header(to, total_size=total_size, enabled=not print_file_id)
         if album:
             client.send_files_as_album(to, files, delete_on_success, print_file_id, forward)
         elif limit > 1:
@@ -274,7 +284,7 @@ def upload(files, to, config, delete_on_success, print_file_id, force_file, forw
             client.send_files(to, files, delete_on_success, print_file_id, forward)
 
 
-@click.command()
+@click.command(cls=Command, epilog='Example: telegram-download --from @example --concurrent 3')
 @concurrent_option
 @click.option('--from', '-f', 'from_', default='',
               help='Phone number, username, chat id or "me" (saved messages). By default "me".')
@@ -319,7 +329,7 @@ def download(from_, config, delete_on_success, proxy, split_files, interactive, 
     with ExitStack() as stack:
         stack.callback(client.disconnect)
         client.start()
-        display = stack.enter_context(TransferDisplay())
+        display = stack.enter_context(TransferDisplay("Downloading"))
         display.concurrency = limit
         client.transfer_display = display
         client.configure_transfer_retries(retries, max_flood_wait, display.retry)
@@ -328,18 +338,25 @@ def download(from_, config, delete_on_success, proxy, split_files, interactive, 
         elif isinstance(from_, str)  and from_.lstrip("-+").isdigit():
             from_ = int(from_)
         elif interactive and not from_:
-            click.echo('Select the dialog of the files to download:')
-            click.echo('[SPACE] Select dialog [ENTER] Next step')
+            write('Select the dialog of the files to download:')
+            write('[SPACE] Select dialog [ENTER] Next step')
             from_ = async_to_sync(interactive_select_dialog(client))
         if interactive:
-            click.echo('Select all files to download:')
-            click.echo('[SPACE] Select files [ENTER] Download selected files')
+            write('Select all files to download:')
+            write('[SPACE] Select files [ENTER] Download selected files')
             messages = async_to_sync(interactive_select_files(client, from_))
         else:
-            messages = client.find_files(from_, history=history)
+            finding = (
+                display.console.status("Finding Telegram files", spinner_style="info")
+                if display.interactive and display.unicode else nullcontext()
+            )
+            with finding:
+                messages = list(client.find_files(from_, history=history))
         messages_cls = DOWNLOAD_SPLIT_FILE_MODES[split_files]
         messages = list(messages)
         display.total = len(messages)
+        sizes = [getattr(getattr(message, "document", None), "size", None) for message in messages]
+        display.header(from_, total_size=sum(sizes) if all(isinstance(size, int) for size in sizes) else None)
         download_files = messages_cls(reversed(messages))
         if limit > 1:
             display.status()
@@ -355,7 +372,7 @@ def _message_destination(value):
     return value
 
 
-@click.command()
+@click.command(cls=Command, epilog="Example: telegram-message --to me 'Hello'")
 @click.argument("messages", nargs=-1, required=True)
 @click.option("--to", help="Username, chat ID, international phone number, or chat link. Defaults to Saved Messages.")
 @click.option("--config", help=f"Configuration file to use. Defaults to {CONFIG_FILE}.")
@@ -380,8 +397,8 @@ def message(messages, to, config, parse_mode, forward, proxy, interactive):
     client = TelegramManagerClient(config or default_config(), proxy=proxy)
     client.start()
     if interactive and to is None:
-        click.echo("Select the recipient dialog of the messages:")
-        click.echo("[SPACE] Select dialog [ENTER] Send")
+        write("Select the recipient dialog of the messages:")
+        write("[SPACE] Select dialog [ENTER] Send")
         destination = async_to_sync(interactive_select_dialog(client))
         if destination is None:
             return
@@ -419,14 +436,10 @@ def main():
     sys.argv[0] = re.sub(r'(-script\.pyw|\.exe)?$', '', sys.argv[0])
     commands = {'upload': upload_cli, 'download': download_cli, 'message': message_cli}
     if len(sys.argv) < 2:
-        sys.stderr.write('A command is required. Available commands: {}\n'.format(
-            ', '.join(commands)
-        ))
+        write(f"A command is required. Available commands: {', '.join(commands)}", err=True, style="error")
         sys.exit(1)
     if sys.argv[1] not in commands:
-        sys.stderr.write('{} is an invalid command. Valid commands: {}\n'.format(
-            sys.argv[1], ', '.join(commands)
-        ))
+        write(f"Invalid command {sys.argv[1]!r}. Available commands: {', '.join(commands)}", err=True, style="error")
         sys.exit(1)
     fn = commands[sys.argv[1]]
     sys.argv = [sys.argv[0]] + sys.argv[2:]

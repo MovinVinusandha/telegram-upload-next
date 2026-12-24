@@ -4,7 +4,7 @@
 import asyncio
 import sys
 
-import click
+from telegram_upload.terminal import write
 from telethon.errors import (
     AuthKeyUnregisteredError,
     FloodPremiumWaitError,
@@ -84,24 +84,24 @@ def catch(fn):
         try:
             return fn(*args, **kwargs)
         except InvalidApiFileError as e:
-            click.echo('The api_id/api_hash combination is invalid. Re-enter both values.')
+            write('The api_id/api_hash combination is invalid. Re-enter both values.')
             prompt_config(e.config_file)
             return catch(fn)(*args, **kwargs)
         except SESSION_ERRORS as error:
             reason = ('Telegram revoked this session.' if isinstance(error, SessionRevokedError)
                       else 'Telegram reports an unregistered authorization key for this session.')
-            click.echo(f'Error: {reason} Set a new session path in your config and sign in again.', err=True)
+            write(f'Error: {reason} Set a new session path in your config and sign in again.', err=True, style="error")
             sys.exit(1)
         except FLOOD_WAIT_ERRORS as error:
-            click.echo(
+            write(
                 f"Error: Telegram requested a wait of {error.seconds} seconds. Automatic waiting stopped.",
-                err=True,
+                err=True, style="error",
             )
             sys.exit(1)
         except TelegramUploadError as e:
-            sys.stderr.write('[Error] telegram-upload Exception:\n{}\n'.format(e))
+            write(f'Error: {e}', err=True, style='error')
             exit(e.error_code)
         except (RPCError, ConnectionError, asyncio.TimeoutError) as error:
-            click.echo(f"Error: Telegram operation failed ({type(error).__name__}).", err=True)
+            write(f"Error: Telegram operation failed ({type(error).__name__}).", err=True, style="error")
             sys.exit(1)
     return wrap
