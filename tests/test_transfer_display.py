@@ -153,3 +153,50 @@ def test_album_interruption_before_confirmation(capsys):
     assert output.count("Waiting for album confirmation") == 2
     assert "0 successful, 0 failed, 0 skipped, 2 cancelled, 1 unprocessed" in output
     assert "0.0B transferred" in output
+
+
+def test_concurrent_tty_keeps_a_live_row_per_file(monkeypatch):
+    import io
+
+    class Terminal(io.StringIO):
+        def isatty(self):
+            return True
+
+    now = 0
+    terminal = Terminal()
+    monkeypatch.setenv("TERM", "xterm")
+    monkeypatch.setattr("telegram_upload.cli.transfer_display.sys.stderr", terminal)
+    monkeypatch.setattr("telegram_upload.cli.transfer_display.time.monotonic", lambda: now)
+    clear_row = "\x1b[1A\r\x1b[2K"
+
+    with TransferDisplay() as display:
+        display.concurrency = 3
+        display.total = 3
+        monkeypatch.setattr(display, "terminal_width", lambda: 80)
+        first, second, third = [display.start(name, 100) for name in ("first", "second", "third")]
+        now = 1
+        first(20, 100)
+        second(40, 100)
+        third(60, 100)
+        rows = terminal.getvalue().split(clear_row)[-1].splitlines()
+        assert len(rows) == 3
+        assert "20.0%" in rows[0] and "'first'" in rows[0]
+        assert "40.0%" in rows[1] and "'second'" in rows[1]
+        assert "60.0%" in rows[2] and "'third'" in rows[2]
+
+        second.finish("Completed")
+        rows = terminal.getvalue().split(clear_row)[-1].splitlines()
+        assert len(rows) == 3
+        assert "1 completed" in rows[0]
+        assert "'first'" in rows[1]
+        assert "'third'" in rows[2]
+
+        with display.pause_live_rows():
+            terminal.write("Uploaded file ID\n")
+        rows = terminal.getvalue().split(clear_row)[-1].splitlines()
+        assert rows[0] == "Uploaded file ID"
+        assert "'first'" in rows[1]
+        assert "'third'" in rows[2]
+
+    assert display.live_rows == 0
+    assert "Transfer summary:" in terminal.getvalue().splitlines()[-1]

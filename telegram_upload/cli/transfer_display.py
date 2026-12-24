@@ -6,6 +6,7 @@ import shutil
 import sys
 import time
 from collections import Counter
+from contextlib import contextmanager
 from contextvars import ContextVar
 
 import click
@@ -51,8 +52,7 @@ class TransferProgress:
             self.batch.write(self.line("Restarted", now))
         if self.batch.interactive and (restarted or now - self.last_update >= 0.2):
             self.last_update = now
-            width = self.batch.terminal_width()
-            self.batch.write(self.line("Transferring", now, width=width), live_width=width)
+            self.batch.refresh(self, now)
 
     def line(self, state, now, *, width=None):
         elapsed = now - self.started
@@ -111,6 +111,7 @@ class TransferDisplay:
         self.total = None
         self.index = 0
         self.live_width = 0
+        self.live_rows = 0
         self.concurrency = 1
         self.current_transfer = ContextVar("current_transfer", default=None)
 
@@ -153,7 +154,40 @@ class TransferDisplay:
             columns = shutil.get_terminal_size().columns
         return max(1, columns - 1)
 
+    @property
+    def uses_live_rows(self):
+        return self.interactive and self.concurrency > 1 and os.environ.get("TERM") != "dumb"
+
+    def clear_live_rows(self):
+        if self.live_rows:
+            click.echo("\x1b[1A\r\x1b[2K" * self.live_rows, file=self.stream, nl=False, color=True)
+            self.live_rows = 0
+
+    def draw_live_rows(self, now):
+        if self.uses_live_rows and self.active:
+            width = self.terminal_width()
+            rows = [item.line("Transferring", now, width=width) for item in self.active]
+            click.echo("\n".join(rows), file=self.stream)
+            self.live_rows = len(rows)
+
+    @contextmanager
+    def pause_live_rows(self):
+        self.clear_live_rows()
+        try:
+            yield
+        finally:
+            self.draw_live_rows(time.monotonic())
+
+    def refresh(self, item, now):
+        if self.uses_live_rows:
+            self.clear_live_rows()
+            self.draw_live_rows(now)
+        else:
+            width = self.terminal_width()
+            self.write(item.line("Transferring", now, width=width), live_width=width)
+
     def write(self, message, *, live_width=None):
+        self.clear_live_rows()
         if self.live_width:
             width = live_width if live_width is not None else self.terminal_width()
             click.echo("\r" + " " * min(width, self.live_width) + "\r", file=self.stream, nl=False)
@@ -161,6 +195,7 @@ class TransferDisplay:
         if live_width is not None:
             self.live_width = get_cwidth(message)
         click.echo(message, file=self.stream, nl=live_width is None)
+        self.draw_live_rows(time.monotonic())
 
     def start(self, name, size, *, announce=True):
         self.index += 1

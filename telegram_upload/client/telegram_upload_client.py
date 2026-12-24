@@ -1,7 +1,7 @@
 import asyncio
 import hashlib
 import os
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from typing import Iterable, Optional
 
 import click
@@ -140,7 +140,9 @@ class TelegramUploadClient(TransferClient):
     def _file_thumbnail(self, file):
         thumb = None
         try:
-            thumb = file.get_thumbnail()
+            display = self.transfer_display
+            with display.pause_live_rows() if display else nullcontext():
+                thumb = file.get_thumbnail()
             yield thumb
         finally:
             file.close()
@@ -208,7 +210,10 @@ class TelegramUploadClient(TransferClient):
                 messages.append(message)
                 if progress:
                     progress.finish("Completed")
-                self._complete_upload(file, message, False, print_file_id, (), {})
+                if print_file_id:
+                    display = self.transfer_display
+                    with display.pause_live_rows() if display else nullcontext():
+                        self._complete_upload(file, message, False, print_file_id, (), {})
             except asyncio.CancelledError:
                 if progress:
                     progress.finish("Cancelled")

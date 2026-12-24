@@ -94,7 +94,7 @@ The default chat is **Saved Messages** (`me`). Later runs reuse your login sessi
 
 ## Transfer progress and results
 
-Both `telegram-upload` and `telegram-download` report transferred bytes, file size, percentage, average speed, and estimated time remaining. A terminal shows a live line. Narrow terminals shorten the filename and show fewer metrics so the line stays within the available width. Redirected stderr and CI logs show newline-delimited start, wait, retry, and result messages with a final summary. There are no progress-specific flags. `--print-file-id` continues to write file IDs to stdout.
+Both `telegram-upload` and `telegram-download` report transferred bytes, file size, percentage, average speed, and estimated time remaining. Narrow terminals shorten filenames and show fewer metrics so progress rows stay within the available width. Redirected stderr and CI logs show newline-delimited start, wait, retry, and result messages with a final summary. There are no progress-specific flags. `--print-file-id` continues to write file IDs to stdout.
 
 ```text
 [1/2] Completed 'report.pdf' | 2.0MiB/2.0MiB (100.0%) | 1.0MiB/s | ETA 0s
@@ -104,7 +104,7 @@ Transfer summary: 2 files | 2 successful, 0 failed, 0 skipped, 0 cancelled | 2.0
 
 The file counter uses the total when the command knows it in advance. Streaming upload inputs show the current file number. Split parts count as individual transfers. The byte total includes successful transfers only. Invalid or empty upload arguments are skipped, and Ctrl+C cancels the active transfer. Pending album items are counted as cancelled if you interrupt before Telegram confirms the album. The summary also indicates interruptions between files. If a command stops early and the total is known, the summary shows how many files were left unprocessed.
 
-With concurrent transfers, the status line reports the effective limit, active and waiting files, outcomes, and overall progress. The live line shows the file that most recently reported progress. On Ctrl+C, active and queued files are counted as cancelled when the total is known. Completed files remain available.
+With concurrent transfers, the status line reports the effective limit, active and waiting files, outcomes, and overall progress. In an interactive terminal, each concurrent transfer has its own live row. On Ctrl+C, active and queued files are counted as cancelled when the total is known. Completed files remain available.
 
 ```text
 Concurrency 2 | 2 active | 1 waiting | 0 completed | 0 failed | 0/3 processed
