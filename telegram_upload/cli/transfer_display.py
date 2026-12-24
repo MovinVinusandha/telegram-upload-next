@@ -46,7 +46,9 @@ class TransferProgress:
                 eta = f"{max(0, self.size - self.current) / speed:.0f}s"
         overall = f"{self.index}/{self.batch.total}" if self.batch.total is not None else str(self.index)
         if compact:
-            return f"[{overall}] {percent} {sizeof_fmt(speed)}/s ETA {eta} {self.name}"
+            return (
+                f"[{overall}] {percent} {sizeof_fmt(self.current)}/{size} {sizeof_fmt(speed)}/s ETA {eta} {self.name}"
+            )
         return (
             f"[{overall}] {state} {self.name} | {sizeof_fmt(self.current)}/{size} "
             f"({percent}) | {sizeof_fmt(speed)}/s | ETA {eta}"
