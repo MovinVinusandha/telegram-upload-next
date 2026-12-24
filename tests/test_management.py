@@ -139,3 +139,44 @@ class TestDownload(unittest.TestCase):
         self.assertEqual(result.exit_code, 2)
         self.assertIn('mutually exclusive', result.output)
         mock_client.assert_not_called()
+
+
+def test_upload_preflight_failure_counts_known_files(tmp_path):
+    with patch("telegram_upload.cli.commands.TelegramManagerClient"):
+        result = CliRunner().invoke(upload, [str(tmp_path), str(tmp_path / "later")])
+
+    assert result.exit_code != 0
+    assert "2 files | 0 successful, 1 failed, 0 skipped, 0 cancelled, 1 unprocessed" in result.stderr
+
+
+def test_download_ctrl_c_drains_transfer_and_reports_remaining_files(monkeypatch):
+    import asyncio
+
+    from telegram_upload.client.telegram_download_client import TelegramDownloadClient
+
+    def interrupt():
+        raise KeyboardInterrupt
+
+    cleaned_up = []
+
+    async def download_media(message, progress_callback):
+        if message.document.size == 1:
+            return "saved.bin"
+        try:
+            progress_callback(1, 2)
+            asyncio.get_running_loop().call_soon(interrupt)
+            await asyncio.Future()
+        finally:
+            cleaned_up.append(True)
+
+    with patch("telegram_upload.cli.commands.TelegramManagerClient") as factory:
+        client = factory.return_value
+        client.find_files.return_value = [MagicMock(document=MagicMock(size=size)) for size in (3, 2, 1)]
+        client.download_files.side_effect = lambda *args: TelegramDownloadClient.download_files(client, *args)
+        monkeypatch.setattr(client, "download_media", download_media)
+        result = CliRunner().invoke(download, [])
+
+    assert result.exit_code == 1, result.output
+    assert cleaned_up == [True]
+    assert "3 files | 1 successful, 0 failed, 0 skipped, 1 cancelled, 1 unprocessed" in result.stderr
+    assert "1.0B transferred" in result.stderr

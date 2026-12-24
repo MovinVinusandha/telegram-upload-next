@@ -58,6 +58,10 @@ class InvalidApiFileError(TelegramUploadError):
 class TelegramInvalidFile(TelegramUploadError):
     error_code = 3
 
+    def __init__(self, extra_body='', *, path=None):
+        super().__init__(extra_body)
+        self.path = path
+
 
 class TelegramUploadNoSpaceError(TelegramUploadError):
     error_code = 28

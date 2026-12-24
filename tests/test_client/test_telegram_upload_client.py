@@ -76,6 +76,24 @@ class TestTelegramUploadClient(IsolatedAsyncioTestCase):
         result = await asyncio.wait_for(self.client.upload_file(data, part_size_kb=1), timeout=1)
         self.assertEqual(result.parts, 2)
 
+    async def test_progress_counts_acknowledged_bytes_out_of_order(self):
+        self.client.parallel_upload_blocks = 2
+        self.client.upload_semaphore = asyncio.Semaphore(2)
+        self.client._log = MagicMock()
+        self.client._sender = Mock()
+        tail_reported = asyncio.Event()
+        progress = Mock(side_effect=lambda current, total: tail_reported.set())
+
+        async def acknowledge(sender, request, *args, **kwargs):
+            if request.file_part == 0:
+                await tail_reported.wait()
+            return True
+
+        self.client._call = AsyncMock(side_effect=acknowledge)
+        data = b"x" * 1025
+        await asyncio.wait_for(self.client.upload_file(data, part_size_kb=1, progress_callback=progress), timeout=2)
+        self.assertEqual(progress.call_args_list, [call(1, 1025), call(1025, 1025)])
+
     async def test_send_album_media(self):
         self.client.get_input_entity = AsyncMock()
         self.client._call = AsyncMock()

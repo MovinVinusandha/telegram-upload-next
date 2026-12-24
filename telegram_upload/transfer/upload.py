@@ -105,7 +105,7 @@ class NoDirectoriesFiles(UploadFilesBase):
     def get_iterator(self):
         for file in self.files:
             if os.path.isdir(file):
-                raise TelegramInvalidFile('"{}" is a directory.'.format(file))
+                raise TelegramInvalidFile('"{}" is a directory.'.format(file), path=file)
             else:
                 yield file
 
@@ -127,7 +127,7 @@ class LargeFilesBase(UploadFilesBase):
 
 class NoLargeFiles(LargeFilesBase):
     def process_large_file(self, file):
-        raise TelegramInvalidFile('"{}" file is too large for Telegram.'.format(file))
+        raise TelegramInvalidFile('"{}" file is too large for Telegram.'.format(file), path=file)
 
 
 class File(FileIO):

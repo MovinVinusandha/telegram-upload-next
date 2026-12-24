@@ -8,6 +8,14 @@ This project is an independently maintained fork of [Nekmo/telegram-upload](http
 
 ### [Unreleased]
 
+#### Added
+
+- Added live upload and download metrics, per-file outcomes, and batch summaries on stderr. Redirected output uses plain log lines.
+
+#### Fixed
+
+- Count upload bytes as chunks are acknowledged and report album completion after Telegram confirms delivery.
+
 ### [1.0.0-beta.2] - 2026-12-23
 
 #### Added

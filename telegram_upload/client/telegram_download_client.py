@@ -17,7 +17,7 @@ from telegram_upload.client.transfer_client import TransferClient
 from telegram_upload.transfer.progress import get_progress_bar
 from telegram_upload.transfer.download import DownloadFile
 from telegram_upload.exceptions import TelegramUploadDataLoss, TelegramUploadNoSpaceError
-from telegram_upload.utils import free_disk_usage, sizeof_fmt, get_environment_integer, grouper
+from telegram_upload.utils import free_disk_usage, sizeof_fmt, get_environment_integer, grouper, async_to_sync, invoke_async
 
 
 if sys.version_info < (3, 10):
@@ -43,21 +43,33 @@ class TelegramDownloadClient(TransferClient):
     def download_files(self, entity, download_files: Iterable[DownloadFile], delete_on_success: bool = False):
         pending_parts = []
         for download_file in download_files:
-            if download_file.size > free_disk_usage():
+            item = None
+            if self.transfer_display is not None:
+                item = self.transfer_display.start(download_file.file_name, download_file.size)
+            if download_file.size is not None and download_file.size > free_disk_usage():
                 raise TelegramUploadNoSpaceError(
                     'There is no disk space to download "{}". Space required: {}'.format(
                         download_file.file_name, sizeof_fmt(download_file.size - free_disk_usage())
                     )
                 )
-            progress, bar = get_progress_bar('Downloading', download_file.file_name, download_file.size)
-            file_name = download_file.file_name
+            bar = None
+            if item is None:
+                progress, bar = get_progress_bar('Downloading', download_file.file_name, download_file.size)
+            else:
+                progress = item
             try:
-                file_name = self.download_media(download_file.message, progress_callback=progress)
+                file_name = async_to_sync(invoke_async(
+                    self.download_media, download_file.message, progress_callback=progress
+                ))
                 download_file.set_download_file_name(file_name)
-                bar.label = f'Downloaded  "{file_name}"'
-                bar.update(1, 1)
+                if item is not None:
+                    item.finish("Completed" if file_name else "Failed")
+                elif file_name:
+                    bar.label = f'Downloaded  "{file_name}"'
+                    bar.update(1, 1)
             finally:
-                bar.render_finish()
+                if bar is not None:
+                    bar.render_finish()
             if delete_on_success and file_name:
                 if download_file.join_strategy is None:
                     self.delete_messages(entity, [download_file.message])
@@ -108,20 +120,7 @@ class TelegramDownloadClient(TransferClient):
             f = file
 
         try:
-            # The speed of this code can be improved. 10 requests are made in parallel, but it waits for all 10 to
-            # finish before launching another 10.
-            download_tasks = self._iter_download_chunk_tasks(input_location, part_size, dc_id, msg_data, file_size)
-            for tasks in grouper(PARALLEL_DOWNLOAD_BLOCKS, download_tasks):
-                try:
-                    parts = await asyncio.gather(*tasks)
-                except BaseException:
-                    for task in tasks:
-                        task.cancel()
-                    await asyncio.gather(*tasks, return_exceptions=True)
-                    raise
-                chunk = b''.join(filter(bool, parts))
-                if not chunk:
-                    break
+            async for chunk in self._iter_download_chunks(input_location, part_size, dc_id, msg_data, file_size):
                 if iv and key:
                     chunk = AES.decrypt_ige(chunk, key, iv)
                 r = f.write(chunk)
@@ -156,6 +155,28 @@ class TelegramDownloadClient(TransferClient):
                     os.unlink(temporary_path)
             elif in_memory:
                 f.close()
+
+    async def _iter_download_chunks(self, input_location, part_size, dc_id, msg_data, file_size):
+        if file_size is None:
+            iterator = self._iter_download(input_location, request_size=part_size, dc_id=dc_id, msg_data=msg_data)
+            async with iterator:
+                async for chunk in iterator:
+                    yield chunk
+            return
+
+        download_tasks = self._iter_download_chunk_tasks(input_location, part_size, dc_id, msg_data, file_size)
+        for tasks in grouper(PARALLEL_DOWNLOAD_BLOCKS, download_tasks):
+            try:
+                parts = await asyncio.gather(*tasks)
+            except BaseException:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+                raise
+            chunk = b''.join(filter(bool, parts))
+            if not chunk:
+                break
+            yield chunk
 
     def _iter_download_chunk_tasks(self, input_location, part_size, dc_id, msg_data, file_size):
         for i in range(0, file_size, part_size):
