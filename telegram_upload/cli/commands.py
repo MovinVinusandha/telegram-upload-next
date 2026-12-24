@@ -4,6 +4,7 @@
 import os
 import re
 import sys
+from contextlib import ExitStack
 from glob import glob
 
 import click
@@ -16,8 +17,9 @@ from telegram_upload.cli.interactive import show_checkboxlist, show_radiolist
 from telegram_upload.client import TelegramManagerClient
 from telegram_upload.client.transfer_client import DEFAULT_MAX_FLOOD_WAIT, DEFAULT_RETRIES
 from telegram_upload.config import default_config, CONFIG_FILE
+from telegram_upload.transfer.concurrent import MAX_CONCURRENT, transfer_limit
 from telegram_upload.transfer.download import KeepDownloadSplitFiles, JoinDownloadSplitFiles, get_message_file_attribute
-from telegram_upload.exceptions import SESSION_ERRORS, catch
+from telegram_upload.exceptions import SESSION_ERRORS, TelegramInvalidFile, catch
 from telegram_upload.transfer.upload import NoDirectoriesFiles, RecursiveFiles, NoLargeFiles, SplitFiles, is_valid_file
 from telegram_upload.utils import async_to_sync, amap, sync_to_async_iterator
 
@@ -41,6 +43,26 @@ DOWNLOAD_SPLIT_FILE_MODES = {
     'join': JoinDownloadSplitFiles,
 }
 
+
+
+def concurrent_option(command):
+    return click.option(
+        "--concurrent", type=click.IntRange(min=1), default=1, show_default=True,
+        help="Simultaneous file transfers. Values above 3 are reduced to 3 with a warning.",
+    )(command)
+
+
+def effective_concurrency(requested, sequential=False):
+    limit = transfer_limit(requested)
+    if requested > MAX_CONCURRENT:
+        click.echo(
+            f"Warning: Maximum concurrent transfers is {MAX_CONCURRENT}. Requested {requested}; using {limit} instead.",
+            err=True,
+        )
+    if limit > 1 and sequential:
+        click.echo(f"Warning: {sequential} require sequential transfers; using 1.", err=True)
+        return 1
+    return limit
 
 def get_file_display_name(message):
     display_name_parts = []
@@ -120,6 +142,7 @@ class MutuallyExclusiveOption(click.Option):
 
 
 @click.command()
+@concurrent_option
 @click.argument('files', nargs=-1)
 @click.option('--to', default=None, help='Phone number, username, invite link or "me" (saved messages). '
                                          'By default "me".')
@@ -167,14 +190,22 @@ class MutuallyExclusiveOption(click.Option):
     help="Maximum automatic Telegram rate-limit wait in seconds per request. Use 0 to disable waiting.",
 )
 def upload(files, to, config, delete_on_success, print_file_id, force_file, forward, directories, large_files, caption,
-           no_thumbnail, thumbnail_file, proxy, album, interactive, sort, retries, max_flood_wait):
+           no_thumbnail, thumbnail_file, proxy, album, interactive, sort, retries, max_flood_wait, concurrent=1):
     """Upload one or more files to Telegram using your personal account.
     The per-file upload limit is 2,000 MiB for free users and 4,000 MiB for Premium users.
     By default, they will be saved in your saved messages.
     """
+    limit = effective_concurrency(
+        concurrent,
+        "Albums, sorting, splitting, forwarding, and upload deletion"
+        if album or sort or large_files == "split" or forward or delete_on_success else False,
+    )
     client = TelegramManagerClient(config or default_config(), proxy=proxy)
-    client.start()
-    with TransferDisplay() as display:
+    with ExitStack() as stack:
+        stack.callback(client.disconnect)
+        client.start()
+        display = stack.enter_context(TransferDisplay())
+        display.concurrency = limit
         client.transfer_display = display
         client.configure_transfer_retries(retries, max_flood_wait, display.retry)
         if interactive and not files:
@@ -205,7 +236,7 @@ def upload(files, to, config, delete_on_success, print_file_id, force_file, forw
 
         files = filter(valid, paths)
         files = DIRECTORY_MODES[directories](client, files)
-        if directories == 'fail':
+        if directories == 'fail' and limit == 1:
             # Validate now
             files = list(files)
         if no_thumbnail:
@@ -214,9 +245,17 @@ def upload(files, to, config, delete_on_success, print_file_id, force_file, forw
             thumbnail = thumbnail_file
         else:
             thumbnail = None
+        if limit > 1:
+            files = list(files)
+            display.total = len(files) + display.index
+            for path in files:
+                if os.path.getsize(path) > client.max_file_size:
+                    raise TelegramInvalidFile(f'"{path}" file is too large for Telegram.', path=path)
+            display.status()
+
         files_cls = LARGE_FILE_MODES[large_files]
         files = files_cls(client, files, caption=caption, thumbnail=thumbnail, force_file=force_file)
-        if large_files == 'fail':
+        if large_files == 'fail' and limit == 1:
             # Validate now
             files = list(files)
         if isinstance(to, str) and to.lstrip("-+").isdigit():
@@ -229,11 +268,14 @@ def upload(files, to, config, delete_on_success, print_file_id, force_file, forw
             display.total = len(files) + display.index
         if album:
             client.send_files_as_album(to, files, delete_on_success, print_file_id, forward)
+        elif limit > 1:
+            client.send_files_concurrently(to, files, limit, print_file_id)
         else:
             client.send_files(to, files, delete_on_success, print_file_id, forward)
 
 
 @click.command()
+@concurrent_option
 @click.option('--from', '-f', 'from_', default='',
               help='Phone number, username, chat id or "me" (saved messages). By default "me".')
 @click.option('--config', default=None, help='Configuration file to use. By default "{}".'.format(CONFIG_FILE))
@@ -263,15 +305,22 @@ def upload(files, to, config, delete_on_success, print_file_id, force_file, forw
     help="Maximum automatic Telegram rate-limit wait in seconds per request. Use 0 to disable waiting.",
 )
 def download(from_, config, delete_on_success, proxy, split_files, interactive, history=False,
-             retries=DEFAULT_RETRIES, max_flood_wait=DEFAULT_MAX_FLOOD_WAIT):
+             retries=DEFAULT_RETRIES, max_flood_wait=DEFAULT_MAX_FLOOD_WAIT, concurrent=1):
     """Download files from a chat, defaulting to Saved Messages.
 
     Queue mode stops at the first message without a file. Use --history to scan older messages.
     Use --delete-on-success to remove each downloaded message from the chat.
     """
+    limit = effective_concurrency(
+        concurrent,
+        "Joined downloads" if split_files == "join" else False,
+    )
     client = TelegramManagerClient(config or default_config(), proxy=proxy)
-    client.start()
-    with TransferDisplay() as display:
+    with ExitStack() as stack:
+        stack.callback(client.disconnect)
+        client.start()
+        display = stack.enter_context(TransferDisplay())
+        display.concurrency = limit
         client.transfer_display = display
         client.configure_transfer_retries(retries, max_flood_wait, display.retry)
         if not interactive and not from_:
@@ -292,7 +341,11 @@ def download(from_, config, delete_on_success, proxy, split_files, interactive, 
         messages = list(messages)
         display.total = len(messages)
         download_files = messages_cls(reversed(messages))
-        client.download_files(from_, download_files, delete_on_success)
+        if limit > 1:
+            display.status()
+            client.download_files_concurrently(from_, download_files, limit, delete_on_success)
+        else:
+            client.download_files(from_, download_files, delete_on_success)
 
 
 def _message_destination(value):

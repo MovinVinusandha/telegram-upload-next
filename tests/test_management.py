@@ -146,7 +146,7 @@ def test_upload_preflight_failure_counts_known_files(tmp_path):
         result = CliRunner().invoke(upload, [str(tmp_path), str(tmp_path / "later")])
 
     assert result.exit_code != 0
-    assert "2 files | 0 successful, 1 failed, 0 skipped, 0 cancelled, 1 unprocessed" in result.stderr
+    assert "2 files | 0 successful, 1 failed, 0 skipped, 0 cancelled, 1 unprocessed" in result.output
 
 
 def test_download_ctrl_c_drains_transfer_and_reports_remaining_files(monkeypatch):
@@ -178,5 +178,5 @@ def test_download_ctrl_c_drains_transfer_and_reports_remaining_files(monkeypatch
 
     assert result.exit_code == 1, result.output
     assert cleaned_up == [True]
-    assert "3 files | 1 successful, 0 failed, 0 skipped, 1 cancelled, 1 unprocessed" in result.stderr
-    assert "1.0B transferred" in result.stderr
+    assert "3 files | 1 successful, 0 failed, 0 skipped, 1 cancelled, 1 unprocessed" in result.output
+    assert "1.0B transferred" in result.output
