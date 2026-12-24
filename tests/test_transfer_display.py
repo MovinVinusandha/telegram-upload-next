@@ -111,6 +111,8 @@ def test_narrow_tty_keeps_unicode_filename_and_progress(monkeypatch):
     monkeypatch.setattr("telegram_upload.cli.transfer_display.time.monotonic", lambda: now)
     with TransferDisplay() as display:
         display.console.width = 23
+        display.total = 3
+        display.start("first", 10).finish("Completed")
         item = display.start("資料-report-with-a-long-name.pdf", 100)
         now = 1
         item(50, 100)
@@ -119,7 +121,7 @@ def test_narrow_tty_keeps_unicode_filename_and_progress(monkeypatch):
         with frame_console.capture() as capture:
             frame_console.print(display.dashboard())
         live = capture.get().splitlines()[0]
-        assert "50.0%" in live and "資料" in live
+        assert "[2/3]" in live and "50.0%" in live and "資料" in live
         assert get_cwidth(live) <= 23
 
         # A request retry and FloodWait keep acknowledged bytes.
@@ -188,7 +190,10 @@ def test_concurrent_tty_keeps_a_live_row_per_file(monkeypatch):
         with frame_console.capture() as capture:
             frame_console.print(display.dashboard())
         frame = capture.get()
-        for value in ("20.0%", "40.0%", "60.0%", "[red]third", "2 waiting", "120.0B/500.0B (24.0%)"):
+        rows = frame.splitlines()
+        for row, position, percent in zip(rows, ("[1/5]", "[2/5]", "[3/5]"), ("20.0%", "40.0%", "60.0%")):
+            assert position in row and percent in row
+        for value in ("[red]third", "2 waiting", "120.0B/500.0B (24.0%)"):
             assert value in frame
         second.finish("Completed")
         with display.pause_live_rows():

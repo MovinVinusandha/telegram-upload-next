@@ -96,13 +96,13 @@ The default chat is **Saved Messages** (`me`). Later runs reuse your login sessi
 
 On a terminal, both transfer commands open a compact Rich header with the version, direction, selected chat, and effective concurrency. The header includes the file count and total size when available. Uploads using `--print-file-id` omit the header and continue writing file IDs to stdout.
 
-The dashboard shows one row per active file with a progress bar, percentage, bytes transferred, size, speed, and estimated time remaining. The batch line shows progress in bytes, aggregate speed, and elapsed time. A second line counts active, waiting, completed, failed, and cancelled files. Narrow terminals shorten filenames and reduce the metrics shown.
+The dashboard shows one row per active file with its batch position, such as `[2/3]`, and a progress bar, percentage, bytes transferred, size, speed, and estimated time remaining. The batch line shows progress in bytes, aggregate speed, and elapsed time. A second line counts active, waiting, completed, failed, and cancelled files. Narrow terminals shorten filenames and reduce the metrics shown.
 
 Files start in **Preparing** and move to **Uploading** or **Downloading** as progress arrives. When Telegram asks the client to wait, **FloodWait** shows the remaining delay. **Retrying** shows a connection retry. Retry warnings include the attempt number. Restarted transfers use the latest byte count, so an earlier attempt does not inflate progress.
 
 An upload can reach 100% while Telegram is still confirming delivery. Album items wait for confirmation of the whole album. Downloads complete after each file or part is saved. Joining, forwarding, and deletion can still report a separate error.
 
-The final summary counts successful, failed, skipped, and cancelled files. It reports successful bytes and average throughput over the full run. Individual failure lines name the affected files and give a reason when available. Split parts count as individual transfers. Streaming uploads show the current file number until the total is known.
+The final summary counts successful, failed, skipped, and cancelled files. It reports successful bytes and average throughput over the full run. Individual failure lines name the affected files and give a reason when available. Split parts count as individual transfers. When the total is unknown, streaming uploads show the file number alone, such as `[2]`.
 
 Press Ctrl+C to stop. Completed files are preserved. Active transfers and album items that still need confirmation count as cancelled. Concurrent transfers also count known queued files as cancelled. A sequential operation that stops early can report files left unprocessed.
 

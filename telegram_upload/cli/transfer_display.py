@@ -72,6 +72,11 @@ class TransferProgress:
         if restarted:
             self.batch.write(self.line("Restarted", now))
 
+    @property
+    def position(self):
+        total = self.batch.total
+        return f"[{self.index}/{total}]" if total is not None else f"[{self.index}]"
+
     def line(self, state, now):
         elapsed = now - self.started
         speed = (self.current - self.first_byte) / elapsed if elapsed > 0 else 0
@@ -83,9 +88,8 @@ class TransferProgress:
             percent = f"{min(1, fraction):.1%}"
             if speed:
                 eta = f"{max(0, self.size - self.current) / speed:.0f}s"
-        overall = f"{self.index}/{self.batch.total}" if self.batch.total is not None else str(self.index)
         return (
-            f"[{overall}] {state} {self.name} | {sizeof_fmt(self.current)}/{size} "
+            f"{self.position} {state} {self.name} | {sizeof_fmt(self.current)}/{size} "
             f"({percent}) | {sizeof_fmt(speed)}/s | ETA {eta}"
         )
 
@@ -221,6 +225,7 @@ class TransferDisplay:
         now = time.monotonic()
         wide = self.console.width >= 76
         table = Table.grid(expand=True, padding=(0, 1))
+        table.add_column(no_wrap=True)
         table.add_column(ratio=1, overflow="ellipsis" if self.unicode else "crop", no_wrap=True)
         if wide:
             table.add_column(width=12)
@@ -238,6 +243,7 @@ class TransferDisplay:
                 speed += rate
             percent = "?" if item.size is None else f"{min(1, item.current / (item.size or 1)):.1%}"
             name = self.text(item.name, STATE_STYLES.get(item.state, "info"))
+            position = Text(item.position, style="secondary")
             if wide:
                 size = "?" if item.size is None else sizeof_fmt(item.size)
                 eta = f"{max(0, item.size - item.current) / rate:.0f}s" if item.size is not None and rate else "?"
@@ -246,10 +252,10 @@ class TransferDisplay:
                     fill = min(12, 12 * item.current // (item.size or 1)) if item.size is not None else 0
                     bar = Text("=" * fill + "-" * (12 - fill), style="info")
                 details = f"{percent} {sizeof_fmt(item.current)}/{size} {sizeof_fmt(rate)}/s ETA {eta} | {state}"
-                table.add_row(name, bar, Text(details))
+                table.add_row(position, name, bar, Text(details))
             else:
                 details = f"{percent} {state}" if self.console.width >= 30 or state != self.action else percent
-                table.add_row(name, Text(details))
+                table.add_row(position, name, Text(details))
         current = self.bytes + sum(item.current for item in self.active)
         overall = sizeof_fmt(current)
         if self.total_size is not None:
