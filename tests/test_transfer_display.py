@@ -5,6 +5,7 @@ import pytest
 
 from telegram_upload.cli.transfer_display import TransferDisplay
 from telegram_upload.terminal import console
+from telegram_upload.exceptions import TelegramUploadDataLoss
 from telegram_upload.client.telegram_download_client import TelegramDownloadClient
 from telegram_upload.client.telegram_upload_client import TelegramUploadClient
 
@@ -57,7 +58,7 @@ def test_download_callback_and_confirmation(capsys):
         progress_callback(10, 10)
         return "saved.bin" if message == 1 else None
 
-    with TransferDisplay() as display:
+    with pytest.raises(TelegramUploadDataLoss), TransferDisplay() as display:
         display.total = 2
         client = SimpleNamespace(transfer_display=display, download_media=download)
         files = [

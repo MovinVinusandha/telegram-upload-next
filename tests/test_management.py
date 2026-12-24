@@ -108,7 +108,7 @@ class TestUpload(unittest.TestCase):
                                        'literal[1].txt', '*.missing'])
         self.assertEqual(result.exit_code, 0, result.output)
         self.assertEqual(uploaded, [paths[0], paths[1], paths[4], paths[2]])
-        self.assertIn('File "*.missing" does not exist.', result.output)
+        self.assertIn('Skipping "*.missing" because the file does not exist. Check the path.', result.output)
 
     @patch('telegram_upload.cli.commands.default_config')
     @patch('telegram_upload.cli.commands.TelegramManagerClient')

@@ -13,7 +13,7 @@ from telegram_upload.config import SESSION_FILE
 from telegram_upload.exceptions import TelegramProxyError, TelegramUploadError
 
 
-CONFIG_DATA = {'api_hash': '', 'api_id': ''}
+CONFIG_DATA = {'api_hash': 'fake-hash', 'api_id': 123}
 
 
 class TestPhoneMatch(unittest.TestCase):
