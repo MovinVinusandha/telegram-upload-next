@@ -43,21 +43,31 @@ class TelegramDownloadClient(TransferClient):
     def download_files(self, entity, download_files: Iterable[DownloadFile], delete_on_success: bool = False):
         pending_parts = []
         for download_file in download_files:
-            if download_file.size > free_disk_usage():
+            item = None
+            if self.transfer_display is not None:
+                item = self.transfer_display.start(download_file.file_name, download_file.size)
+            if download_file.size is not None and download_file.size > free_disk_usage():
                 raise TelegramUploadNoSpaceError(
                     'There is no disk space to download "{}". Space required: {}'.format(
                         download_file.file_name, sizeof_fmt(download_file.size - free_disk_usage())
                     )
                 )
-            progress, bar = get_progress_bar('Downloading', download_file.file_name, download_file.size)
-            file_name = download_file.file_name
+            bar = None
+            if item is None:
+                progress, bar = get_progress_bar('Downloading', download_file.file_name, download_file.size)
+            else:
+                progress = item
             try:
                 file_name = self.download_media(download_file.message, progress_callback=progress)
                 download_file.set_download_file_name(file_name)
-                bar.label = f'Downloaded  "{file_name}"'
-                bar.update(1, 1)
+                if item is not None:
+                    item.finish("Completed" if file_name else "Failed")
+                elif file_name:
+                    bar.label = f'Downloaded  "{file_name}"'
+                    bar.update(1, 1)
             finally:
-                bar.render_finish()
+                if bar is not None:
+                    bar.render_finish()
             if delete_on_success and file_name:
                 if download_file.join_strategy is None:
                     self.delete_messages(entity, [download_file.message])

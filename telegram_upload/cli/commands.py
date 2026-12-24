@@ -7,6 +7,8 @@ import sys
 from glob import glob
 
 import click
+
+from telegram_upload.cli.transfer_display import TransferDisplay
 from telethon.errors import FloodWaitError, RPCError
 from telethon.tl.types import User
 
@@ -117,11 +119,6 @@ class MutuallyExclusiveOption(click.Option):
         return ', '.join([x.replace('_', '-') for x in self.mutually_exclusive])
 
 
-def _report_transfer_retry(attempt, retries, delay, flood_wait):
-    reason = "Telegram rate limit" if flood_wait else "Temporary connection failure"
-    click.echo(f"{reason}. Retry {attempt}/{retries} in {delay:g} seconds.", err=True)
-
-
 @click.command()
 @click.argument('files', nargs=-1)
 @click.option('--to', default=None, help='Phone number, username, invite link or "me" (saved messages). '
@@ -177,7 +174,6 @@ def upload(files, to, config, delete_on_success, print_file_id, force_file, forw
     """
     client = TelegramManagerClient(config or default_config(), proxy=proxy)
     client.start()
-    client.configure_transfer_retries(retries, max_flood_wait, _report_transfer_retry)
     if interactive and not files:
         click.echo('Select the local files to upload:')
         click.echo('[SPACE] Select file [ENTER] Next step')
@@ -191,36 +187,47 @@ def upload(files, to, config, delete_on_success, print_file_id, force_file, forw
         to = async_to_sync(interactive_select_dialog(client))
     elif to is None:
         to = 'me'
-    paths = []
-    for file in files:
-        matches = [] if os.path.lexists(file) else sorted(glob(file))
-        paths.extend(matches or [file])
-    files = filter(lambda file: is_valid_file(file, lambda message: click.echo(message, err=True)), paths)
-    files = DIRECTORY_MODES[directories](client, files)
-    if directories == 'fail':
-        # Validate now
-        files = list(files)
-    if no_thumbnail:
-        thumbnail = False
-    elif thumbnail_file:
-        thumbnail = thumbnail_file
-    else:
-        thumbnail = None
-    files_cls = LARGE_FILE_MODES[large_files]
-    files = files_cls(client, files, caption=caption, thumbnail=thumbnail, force_file=force_file)
-    if large_files == 'fail':
-        # Validate now
-        files = list(files)
-    if isinstance(to, str) and to.lstrip("-+").isdigit():
-        to = int(to)
-    if sort and natsorted:
-        files = natsorted(files, key=lambda x: x.name)
-    elif sort:
-        files = sorted(files, key=lambda x: x.name)
-    if album:
-        client.send_files_as_album(to, files, delete_on_success, print_file_id, forward)
-    else:
-        client.send_files(to, files, delete_on_success, print_file_id, forward)
+    with TransferDisplay() as display:
+        client.transfer_display = display
+        client.configure_transfer_retries(retries, max_flood_wait, display.retry)
+        paths = []
+        for file in files:
+            matches = [] if os.path.lexists(file) else sorted(glob(file))
+            paths.extend(matches or [file])
+        def valid(file):
+            if is_valid_file(file, lambda message: click.echo(message, err=True)):
+                return True
+            display.start(file, None).finish("Skipped")
+            return False
+
+        files = filter(valid, paths)
+        files = DIRECTORY_MODES[directories](client, files)
+        if directories == 'fail':
+            # Validate now
+            files = list(files)
+        if no_thumbnail:
+            thumbnail = False
+        elif thumbnail_file:
+            thumbnail = thumbnail_file
+        else:
+            thumbnail = None
+        files_cls = LARGE_FILE_MODES[large_files]
+        files = files_cls(client, files, caption=caption, thumbnail=thumbnail, force_file=force_file)
+        if large_files == 'fail':
+            # Validate now
+            files = list(files)
+        if isinstance(to, str) and to.lstrip("-+").isdigit():
+            to = int(to)
+        if sort and natsorted:
+            files = natsorted(files, key=lambda x: x.name)
+        elif sort:
+            files = sorted(files, key=lambda x: x.name)
+        if isinstance(files, list):
+            display.total = len(files) + display.index
+        if album:
+            client.send_files_as_album(to, files, delete_on_success, print_file_id, forward)
+        else:
+            client.send_files(to, files, delete_on_success, print_file_id, forward)
 
 
 @click.command()
@@ -261,24 +268,28 @@ def download(from_, config, delete_on_success, proxy, split_files, interactive, 
     """
     client = TelegramManagerClient(config or default_config(), proxy=proxy)
     client.start()
-    client.configure_transfer_retries(retries, max_flood_wait, _report_transfer_retry)
-    if not interactive and not from_:
-        from_ = 'me'
-    elif isinstance(from_, str)  and from_.lstrip("-+").isdigit():
-        from_ = int(from_)
-    elif interactive and not from_:
-        click.echo('Select the dialog of the files to download:')
-        click.echo('[SPACE] Select dialog [ENTER] Next step')
-        from_ = async_to_sync(interactive_select_dialog(client))
-    if interactive:
-        click.echo('Select all files to download:')
-        click.echo('[SPACE] Select files [ENTER] Download selected files')
-        messages = async_to_sync(interactive_select_files(client, from_))
-    else:
-        messages = client.find_files(from_, history=history)
-    messages_cls = DOWNLOAD_SPLIT_FILE_MODES[split_files]
-    download_files = messages_cls(reversed(list(messages)))
-    client.download_files(from_, download_files, delete_on_success)
+    with TransferDisplay() as display:
+        client.transfer_display = display
+        client.configure_transfer_retries(retries, max_flood_wait, display.retry)
+        if not interactive and not from_:
+            from_ = 'me'
+        elif isinstance(from_, str)  and from_.lstrip("-+").isdigit():
+            from_ = int(from_)
+        elif interactive and not from_:
+            click.echo('Select the dialog of the files to download:')
+            click.echo('[SPACE] Select dialog [ENTER] Next step')
+            from_ = async_to_sync(interactive_select_dialog(client))
+        if interactive:
+            click.echo('Select all files to download:')
+            click.echo('[SPACE] Select files [ENTER] Download selected files')
+            messages = async_to_sync(interactive_select_files(client, from_))
+        else:
+            messages = client.find_files(from_, history=history)
+        messages_cls = DOWNLOAD_SPLIT_FILE_MODES[split_files]
+        messages = list(messages)
+        display.total = len(messages)
+        download_files = messages_cls(reversed(messages))
+        client.download_files(from_, download_files, delete_on_success)
 
 
 def _message_destination(value):
