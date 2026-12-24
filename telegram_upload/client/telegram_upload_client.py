@@ -14,7 +14,7 @@ from telegram_upload.client.transfer_client import TransferClient
 from telegram_upload.exceptions import TelegramUploadDataLoss, MissingFileError
 from telegram_upload.media.processing import get_file_mime
 from telegram_upload.transfer.upload import File, SplitFile
-from telegram_upload.utils import grouper, async_to_sync, get_environment_integer
+from telegram_upload.utils import grouper, async_to_sync, get_environment_integer, invoke_async
 
 PARALLEL_UPLOAD_BLOCKS = get_environment_integer('TELEGRAM_UPLOAD_PARALLEL_UPLOAD_BLOCKS', 4)
 ALBUM_FILES = 10
@@ -76,10 +76,12 @@ class TelegramUploadClient(TransferClient):
     def _send_file_message(self, entity, file, thumb, progress):
         attributes = file.file_attributes
         force_document = file.force_file or (not attributes and get_file_mime(file.path) == 'video')
-        message = self.send_file(entity, file, thumb=thumb,
-                                 file_size=file.file_size if isinstance(file, File) else None,
-                                 caption=file.file_caption, force_document=force_document,
-                                 progress_callback=progress, attributes=attributes)
+        message = async_to_sync(invoke_async(
+            self.send_file, entity, file, thumb=thumb,
+            file_size=file.file_size if isinstance(file, File) else None,
+            caption=file.file_caption, force_document=force_document,
+            progress_callback=progress, attributes=attributes,
+        ))
         if message is None:
             raise TelegramUploadDataLoss('Telegram did not confirm delivery of the file.')
         if hasattr(message.media, 'document') and file.file_size != message.media.document.size:

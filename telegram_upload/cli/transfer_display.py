@@ -1,6 +1,7 @@
 """Terminal reporting for a batch of transfers."""
 
 import asyncio
+import os
 import shutil
 import sys
 import time
@@ -9,7 +10,17 @@ from collections import Counter
 import click
 from prompt_toolkit.utils import get_cwidth
 
+from telegram_upload.exceptions import TelegramInvalidFile
 from telegram_upload.utils import sizeof_fmt
+
+
+def fit_cells(text, width):
+    if get_cwidth(text) <= width:
+        return text
+    text = text[: width - 1]
+    while get_cwidth(text) >= width:
+        text = text[:-1]
+    return text + "…"
 
 
 class TransferProgress:
@@ -21,21 +32,30 @@ class TransferProgress:
         self.current = 0
         self.started = time.monotonic()
         self.last_update = self.started
+        self.first_byte = 0
+        self.finished = False
 
     def __call__(self, current, total):
+        if self.finished:
+            return
         now = time.monotonic()
-        if current < self.current:
+        restarted = current < self.current
+        if restarted:
             self.started = now
+            self.first_byte = current
         self.current = current
         if total is not None:
             self.size = total
-        if self.batch.interactive and now - self.last_update >= 0.2:
+        if restarted:
+            self.batch.write(self.line("Restarted", now))
+        if self.batch.interactive and (restarted or now - self.last_update >= 0.2):
             self.last_update = now
-            self.batch.write(self.line("Transferring", now, compact=True), live=True)
+            width = self.batch.terminal_width()
+            self.batch.write(self.line("Transferring", now, width=width), live_width=width)
 
-    def line(self, state, now, *, compact=False):
+    def line(self, state, now, *, width=None):
         elapsed = now - self.started
-        speed = self.current / elapsed if elapsed > 0 else 0
+        speed = (self.current - self.first_byte) / elapsed if elapsed > 0 else 0
         size = "?" if self.size is None else sizeof_fmt(self.size)
         percent = "?"
         eta = "?"
@@ -45,10 +65,18 @@ class TransferProgress:
             if speed:
                 eta = f"{max(0, self.size - self.current) / speed:.0f}s"
         overall = f"{self.index}/{self.batch.total}" if self.batch.total is not None else str(self.index)
-        if compact:
-            return (
-                f"[{overall}] {percent} {sizeof_fmt(self.current)}/{size} {sizeof_fmt(speed)}/s ETA {eta} {self.name}"
-            )
+        if width is not None:
+            count = f"[{overall}] "
+            sizes = f" {sizeof_fmt(self.current)}/{size}"
+            rate = f" {sizeof_fmt(speed)}/s ETA {eta}"
+            for metrics in (count + percent + sizes + rate, count + percent + sizes, count + percent, percent):
+                remaining = width - len(metrics) - 1
+                if remaining >= min(8, get_cwidth(self.name)):
+                    return f"{metrics} {fit_cells(self.name, remaining)}"
+            remaining = width - len(percent) - 1
+            if remaining > 0:
+                return f"{percent} {fit_cells(self.name, remaining)}"
+            return fit_cells(percent, width)
         return (
             f"[{overall}] {state} {self.name} | {sizeof_fmt(self.current)}/{size} "
             f"({percent}) | {sizeof_fmt(speed)}/s | ETA {eta}"
@@ -58,6 +86,7 @@ class TransferProgress:
         self.batch.write(self.line("Waiting for album confirmation", time.monotonic()))
 
     def finish(self, state):
+        self.finished = True
         self.batch.active.remove(self)
         self.batch.counts[state] += 1
         if state == "Completed":
@@ -83,7 +112,10 @@ class TransferDisplay:
         return self
 
     def __exit__(self, exc_type, exc, traceback):
-        state = "Cancelled" if isinstance(exc, (KeyboardInterrupt, asyncio.CancelledError, click.Abort)) else "Failed"
+        cancelled = isinstance(exc, (KeyboardInterrupt, asyncio.CancelledError, click.Abort))
+        state = "Cancelled" if cancelled else "Failed"
+        if isinstance(exc, TelegramInvalidFile) and exc.path is not None:
+            self.start(exc.path, None, announce=False).finish("Failed")
         for item in self.active[:]:
             item.finish(state)
         counts = ", ".join(
@@ -99,30 +131,35 @@ class TransferDisplay:
         total = self.total if self.total is not None else processed
         if total > processed:
             counts += f", {total - processed} unprocessed"
+        label = "file" if total == 1 else "files"
+        interruption = " | interrupted" if cancelled else ""
         self.write(
-            f"Transfer summary: {total} files"
-            f" | {counts} | {sizeof_fmt(self.bytes)} transferred | {time.monotonic() - self.started:.1f}s"
+            f"Transfer summary: {total} {label}"
+            f" | {counts} | {sizeof_fmt(self.bytes)} transferred | {time.monotonic() - self.started:.1f}s{interruption}"
         )
 
-    def write(self, message, *, live=False):
-        if self.live_width:
-            click.echo("\r" + " " * self.live_width + "\r", file=self.stream, nl=False)
-            self.live_width = 0
-        if live:
-            width = max(1, shutil.get_terminal_size().columns - 1)
-            if get_cwidth(message) > width:
-                message = message[: width - 1]
-                while get_cwidth(message) >= width:
-                    message = message[:-1]
-                message += "…"
-            self.live_width = get_cwidth(message)
-        click.echo(message, file=self.stream, nl=not live)
+    def terminal_width(self):
+        try:
+            columns = os.get_terminal_size(self.stream.fileno()).columns
+        except (OSError, ValueError):
+            columns = shutil.get_terminal_size().columns
+        return max(1, columns - 1)
 
-    def start(self, name, size):
+    def write(self, message, *, live_width=None):
+        if self.live_width:
+            width = live_width if live_width is not None else self.terminal_width()
+            click.echo("\r" + " " * min(width, self.live_width) + "\r", file=self.stream, nl=False)
+            self.live_width = 0
+        if live_width is not None:
+            self.live_width = get_cwidth(message)
+        click.echo(message, file=self.stream, nl=live_width is None)
+
+    def start(self, name, size, *, announce=True):
         self.index += 1
         item = TransferProgress(self, name, size, self.index)
         self.active.append(item)
-        self.write(item.line("Starting", time.monotonic()))
+        if announce:
+            self.write(item.line("Starting", time.monotonic()))
         return item
 
     def retry(self, attempt, retries, delay, flood_wait):

@@ -174,30 +174,33 @@ def upload(files, to, config, delete_on_success, print_file_id, force_file, forw
     """
     client = TelegramManagerClient(config or default_config(), proxy=proxy)
     client.start()
-    if interactive and not files:
-        click.echo('Select the local files to upload:')
-        click.echo('[SPACE] Select file [ENTER] Next step')
-        files = async_to_sync(interactive_select_local_files())
-    if interactive and not files:
-        # No files selected. Exiting.
-        return
-    if interactive and to is None:
-        click.echo('Select the recipient dialog of the files:')
-        click.echo('[SPACE] Select dialog [ENTER] Next step')
-        to = async_to_sync(interactive_select_dialog(client))
-    elif to is None:
-        to = 'me'
     with TransferDisplay() as display:
         client.transfer_display = display
         client.configure_transfer_retries(retries, max_flood_wait, display.retry)
+        if interactive and not files:
+            click.echo('Select the local files to upload:')
+            click.echo('[SPACE] Select file [ENTER] Next step')
+            files = async_to_sync(interactive_select_local_files())
+        if interactive and not files:
+            # No files selected. Exiting.
+            return
+        if interactive and to is None:
+            click.echo('Select the recipient dialog of the files:')
+            click.echo('[SPACE] Select dialog [ENTER] Next step')
+            to = async_to_sync(interactive_select_dialog(client))
+        elif to is None:
+            to = 'me'
         paths = []
         for file in files:
             matches = [] if os.path.lexists(file) else sorted(glob(file))
             paths.extend(matches or [file])
+        if directories == 'fail' and large_files == 'fail':
+            display.total = len(paths)
+
         def valid(file):
             if is_valid_file(file, lambda message: click.echo(message, err=True)):
                 return True
-            display.start(file, None).finish("Skipped")
+            display.start(file, None, announce=False).finish("Skipped")
             return False
 
         files = filter(valid, paths)

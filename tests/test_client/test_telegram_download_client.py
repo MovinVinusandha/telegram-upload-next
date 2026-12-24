@@ -174,6 +174,24 @@ class TestTelegramDownloadClient(unittest.TestCase):
             self.assertEqual(list(Path(directory).iterdir()), [output])
             self.assertEqual(output.read_bytes(), b'existing')
 
+    def test_unknown_size_download_reports_bytes_and_publishes_file(self):
+        async def download(output):
+            iterator = MagicMock()
+            iterator.__aenter__ = AsyncMock(return_value=iterator)
+            iterator.__aexit__ = AsyncMock(return_value=None)
+            iterator.__aiter__.return_value = [b"first", b"second"]
+            self.client._iter_download = Mock(return_value=iterator)
+            progress = Mock()
+
+            await self.client._download_file(None, output, progress_callback=progress)
+
+            self.assertEqual(progress.call_args_list, [call(5, None), call(11, None)])
+            self.assertEqual(output.read_bytes(), b"firstsecond")
+            iterator.__aexit__.assert_awaited_once()
+
+        with TemporaryDirectory() as directory:
+            asyncio.run(download(Path(directory) / "download.bin"))
+
     @patch("telegram_upload.client.telegram_download_client.TelegramDownloadClient.loop")
     @patch("telegram_upload.client.telegram_download_client.TelegramDownloadClient._iter_download")
     def test_iter_download_chunk_tasks(self, mock_iter_download: MagicMock, mock_loop: MagicMock):

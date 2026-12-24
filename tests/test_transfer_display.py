@@ -92,3 +92,64 @@ def test_upload_callback_preserves_file_id_stdout(monkeypatch, capsys):
     assert captured.out == 'Uploaded successfully "sample.bin" (file_id file-id)\n'
     assert "Completed 'sample.bin'" in captured.err
     assert "10.0B transferred" in captured.err
+
+
+def test_narrow_tty_keeps_unicode_filename_and_progress(monkeypatch):
+    import io
+
+    from prompt_toolkit.utils import get_cwidth
+
+    class Terminal(io.StringIO):
+        def isatty(self):
+            return True
+
+    now = 0
+    stream = Terminal()
+    monkeypatch.setattr("telegram_upload.cli.transfer_display.sys.stderr", stream)
+    monkeypatch.setattr("telegram_upload.cli.transfer_display.time.monotonic", lambda: now)
+    with TransferDisplay() as display:
+        monkeypatch.setattr(display, "terminal_width", lambda: 23)
+        item = display.start("資料-report-with-a-long-name.pdf", 100)
+        now = 1
+        item(50, 100)
+        live = stream.getvalue().splitlines()[-1]
+        assert "50.0%" in live and "資料" in live
+        assert get_cwidth(live) <= 23
+
+        # A request retry and FloodWait keep acknowledged bytes.
+        display.retry(1, 2, 2, False)
+        display.retry(1, 2, 5, True)
+        assert item.current == 50
+        item(10, 100)
+        assert "Restarted" in stream.getvalue()
+        now = 2
+        item(30, 100)
+        assert "20.0B/s | ETA 4s" in item.line("Transferring", now)
+        item.finish("Completed")
+    assert stream.getvalue().count("\r") == 6
+
+
+def test_album_interruption_before_confirmation(capsys):
+    with pytest.raises(KeyboardInterrupt), TransferDisplay() as display:
+        display.total = 3
+        files = [SimpleNamespace(file_name=f"sample-{i}", file_size=10, closed=False, close=Mock()) for i in range(2)]
+
+        def prepare(entity, file, send_as_media, progress):
+            progress(10, 10)
+            return file.file_name
+
+        async def send_album(entity, media):
+            assert len(media) == 2
+            raise KeyboardInterrupt
+
+        client = SimpleNamespace(
+            _start_upload_progress=lambda file: display.start(file.file_name, file.file_size),
+            _prepare_file=prepare,
+            _send_album_media=send_album,
+        )
+        TelegramUploadClient.send_files_as_album(client, "me", files)
+
+    output = capsys.readouterr().err
+    assert output.count("Waiting for album confirmation") == 2
+    assert "0 successful, 0 failed, 0 skipped, 2 cancelled, 1 unprocessed" in output
+    assert "0.0B transferred" in output
