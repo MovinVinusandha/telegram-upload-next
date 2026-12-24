@@ -29,6 +29,8 @@ Both transfer commands use Rich for per-file progress, retry and FloodWait statu
 
 The user guide covers every upload and download option, including what each does, defaults, and examples. It also covers installation with pip, uv, pipx, a wheel, source, or Docker, plus login, captions, albums, split files, proxies, and troubleshooting. [Read the full user guide](https://github.com/MovinVinusandha/telegram-upload-next/blob/main/docs/user-guide.md)
 
+Add `--debug` to upload, download, or message commands to show exception types and stack locations on stderr. The user guide covers troubleshooting and exit codes.
+
 ## Acknowledgements
 
 Nekmo and the upstream contributors developed the original application using Telethon. [Original repository](https://github.com/Nekmo/telegram-upload) · [Authors](https://github.com/MovinVinusandha/telegram-upload-next/blob/main/AUTHORS.md)
