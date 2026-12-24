@@ -83,9 +83,13 @@ async def sync_to_async_iterator(iterator):
         yield value
 
 
-def get_environment_integer(environment_name: str, default_value: int):
+def get_environment_integer(environment_name: str, default_value: int, *, minimum=0):
     """Get an integer from an environment variable."""
     value = os.environ.get(environment_name, default_value)
-    if isinstance(value, int) or value.isdigit():
-        return int(value)
-    raise TelegramEnvironmentError(f"Environment variable {environment_name} must be an integer")
+    try:
+        number = int(value)
+    except ValueError as error:
+        raise TelegramEnvironmentError(f"Environment variable {environment_name} must be an integer.") from error
+    if number < minimum:
+        raise TelegramEnvironmentError(f"Environment variable {environment_name} must be at least {minimum}.")
+    return number

@@ -9,7 +9,7 @@ from glob import glob
 
 import click
 
-from telethon.errors import FloodWaitError, RPCError
+from telethon.errors import RPCError
 from telethon.tl.types import User
 
 from telegram_upload.cli.interactive import show_checkboxlist, show_radiolist
@@ -20,7 +20,7 @@ from telegram_upload.config import default_config, CONFIG_FILE
 from telegram_upload.terminal import Command, write
 from telegram_upload.transfer.concurrent import MAX_CONCURRENT, transfer_limit
 from telegram_upload.transfer.download import KeepDownloadSplitFiles, JoinDownloadSplitFiles, get_message_file_attribute
-from telegram_upload.exceptions import SESSION_ERRORS, TelegramInvalidFile, catch
+from telegram_upload.exceptions import SESSION_ERRORS, TelegramInvalidFile, TelegramUploadError, diagnostics, failure_reason
 from telegram_upload.transfer.upload import NoDirectoriesFiles, RecursiveFiles, NoLargeFiles, SplitFiles, is_valid_file
 from telegram_upload.utils import async_to_sync, amap, sync_to_async_iterator
 
@@ -190,6 +190,7 @@ class MutuallyExclusiveOption(click.Option):
     show_default=True,
     help="Maximum automatic Telegram rate-limit wait in seconds per request. Use 0 to disable waiting.",
 )
+@diagnostics("Upload")
 def upload(files, to, config, delete_on_success, print_file_id, force_file, forward, directories, large_files, caption,
            no_thumbnail, thumbnail_file, proxy, album, interactive, sort, retries, max_flood_wait, concurrent=1):
     """Upload one or more files to Telegram using your personal account.
@@ -314,6 +315,7 @@ def upload(files, to, config, delete_on_success, print_file_id, force_file, forw
     show_default=True,
     help="Maximum automatic Telegram rate-limit wait in seconds per request. Use 0 to disable waiting.",
 )
+@diagnostics("Download")
 def download(from_, config, delete_on_success, proxy, split_files, interactive, history=False,
              retries=DEFAULT_RETRIES, max_flood_wait=DEFAULT_MAX_FLOOD_WAIT, concurrent=1):
     """Download files from a chat, defaulting to Saved Messages.
@@ -387,6 +389,7 @@ def _message_destination(value):
 @click.option("-f", "--forward", multiple=True, help="Forward each sent message to this chat. Repeat for more chats.")
 @click.option("-p", "--proxy", help="Proxy URL. Supports HTTP, SOCKS4, SOCKS5, and MTProto.")
 @click.option("-i", "--interactive", is_flag=True, help="Choose the destination in the terminal.")
+@diagnostics("Send message")
 def message(messages, to, config, parse_mode, forward, proxy, interactive):
     """Send one or more text messages using your Telegram account."""
     if any(not text.strip() for text in messages):
@@ -395,41 +398,39 @@ def message(messages, to, config, parse_mode, forward, proxy, interactive):
     destination = _message_destination(to) if to is not None else "me"
     forward_destinations = tuple(_message_destination(value) for value in forward)
     client = TelegramManagerClient(config or default_config(), proxy=proxy)
-    client.start()
-    if interactive and to is None:
-        write("Select the recipient dialog of the messages:")
-        write("[SPACE] Select dialog [ENTER] Send")
-        destination = async_to_sync(interactive_select_dialog(client))
-        if destination is None:
-            return
+    with ExitStack() as stack:
+        stack.callback(client.disconnect)
+        client.start()
+        if interactive and to is None:
+            write("Select the recipient dialog of the messages:")
+            write("[SPACE] Select dialog [ENTER] Send")
+            destination = async_to_sync(interactive_select_dialog(client))
+            if destination is None:
+                return
 
-    mode = None if parse_mode == "text" else parse_mode
-    for index, text in enumerate(messages, start=1):
-        sent_message = None
-        try:
-            sent_message = client.send_message(destination, text, parse_mode=mode)
-            if sent_message is None:
-                raise click.ClickException(f"Telegram did not confirm delivery of message {index}.")
-            for chat in forward_destinations:
-                if client.forward_messages(chat, sent_message) is None:
-                    raise click.ClickException(f"Message {index} was sent, but Telegram did not confirm forwarding.")
-        except SESSION_ERRORS:
-            raise
-        except (RPCError, ValueError, OSError) as error:
-            if sent_message is None:
-                failure = f"Could not send message {index}."
-            else:
-                failure = f"Message {index} was sent, but forwarding failed."
-            if isinstance(error, FloodWaitError):
-                failure += f" Telegram requested a wait of {error.seconds} seconds."
-            else:
-                failure += f" ({type(error).__name__})"
-            raise click.ClickException(failure) from error
+        mode = None if parse_mode == "text" else parse_mode
+        for index, text in enumerate(messages, start=1):
+            sent_message = None
+            try:
+                sent_message = client.send_message(destination, text, parse_mode=mode)
+                if sent_message is None:
+                    raise click.ClickException(f"Telegram did not confirm delivery of message {index}.")
+                for chat in forward_destinations:
+                    if client.forward_messages(chat, sent_message) is None:
+                        raise click.ClickException(f"Message {index} was sent, but Telegram did not confirm forwarding.")
+            except SESSION_ERRORS:
+                raise
+            except (RPCError, ValueError, OSError) as error:
+                if sent_message is None:
+                    failure = f"Could not send message {index}."
+                else:
+                    failure = f"Message {index} was sent, but forwarding failed."
+                raise TelegramUploadError(f"{failure} {failure_reason(error)}") from error
 
 
-upload_cli = catch(upload)
-download_cli = catch(download)
-message_cli = catch(message)
+upload_cli = upload
+download_cli = download
+message_cli = message
 
 
 def main():

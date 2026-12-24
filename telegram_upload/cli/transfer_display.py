@@ -20,7 +20,7 @@ from rich.text import Text
 from telegram_upload import __version__
 from telegram_upload.terminal import console, supports_live
 
-from telegram_upload.exceptions import TelegramInvalidFile, TelegramUploadError
+from telegram_upload.exceptions import TelegramInvalidFile, failure_reason
 from telegram_upload.utils import sizeof_fmt
 
 
@@ -33,14 +33,6 @@ STATE_STYLES = {
     "FloodWait": "warning",
     "Waiting": "warning",
 }
-
-
-def failure_reason(error):
-    if isinstance(error, TelegramUploadError):
-        return error.extra_body or type(error).__name__
-    if getattr(error, "seconds", None) is not None:
-        return f"Telegram requested a {error.seconds}s wait"
-    return type(error).__name__
 
 
 class TransferProgress:
@@ -146,7 +138,7 @@ class TransferDisplay:
         if cancelled:
             self.write("Cancellation requested.", style="warning")
         if isinstance(exc, TelegramInvalidFile) and exc.path is not None:
-            self.start(exc.path, None, announce=False).finish("Failed", str(exc))
+            self.start(exc.path, None, announce=False).finish("Failed", failure_reason(exc))
         for item in self.active[:]:
             item.finish(state, failure_reason(exc) if not cancelled else None)
         if cancelled and self.concurrency > 1 and self.total is not None:
@@ -168,11 +160,11 @@ class TransferDisplay:
         interruption = " | interrupted" if cancelled else ""
         elapsed = time.monotonic() - self.started
         average = sizeof_fmt(self.bytes / elapsed if elapsed else 0)
-        if cancelled or self.counts["Cancelled"]:
+        if cancelled:
             outcome, style = "Cancelled", "warning"
         elif self.counts["Failed"] or exc:
             outcome, style = ("Partial success", "warning") if self.counts["Completed"] else ("Failed", "error")
-        elif self.counts["Skipped"] or processed < total:
+        elif self.counts["Skipped"] or self.counts["Cancelled"] or processed < total:
             outcome, style = "Completed with skips", "warning"
         else:
             outcome, style = "Completed", "success"

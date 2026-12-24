@@ -26,8 +26,8 @@ def video_metadata(file):
 def call_ffmpeg(args):
     try:
         return subprocess.Popen([get_ffmpeg_command()] + args, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    except FileNotFoundError:
-        raise ThumbVideoError('FFmpeg is not available. Thumbnail generation is unavailable.')
+    except FileNotFoundError as error:
+        raise ThumbVideoError('Install FFmpeg or check FFMPEG_COMMAND.') from error
 
 
 def get_ffmpeg_command():

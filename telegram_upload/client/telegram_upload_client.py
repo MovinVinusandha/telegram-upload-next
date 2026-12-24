@@ -10,17 +10,16 @@ from telethon.crypto import AES
 from telethon.tl import types, functions, TLRequest
 from telethon.utils import pack_bot_file_id
 
-from telegram_upload.cli.transfer_display import failure_reason
 from telegram_upload.terminal import write
 from telegram_upload.transfer.concurrent import run_transfers
 from telegram_upload.transfer.progress import get_progress_bar
 from telegram_upload.client.transfer_client import TransferClient
-from telegram_upload.exceptions import TelegramUploadDataLoss, MissingFileError
+from telegram_upload.exceptions import TelegramUploadDataLoss, MissingFileError, failure_reason
 from telegram_upload.media.processing import get_file_mime
 from telegram_upload.transfer.upload import File, SplitFile
 from telegram_upload.utils import grouper, async_to_sync, get_environment_integer, invoke_async
 
-PARALLEL_UPLOAD_BLOCKS = get_environment_integer('TELEGRAM_UPLOAD_PARALLEL_UPLOAD_BLOCKS', 4)
+PARALLEL_UPLOAD_BLOCKS = 4
 ALBUM_FILES = 10
 
 
@@ -28,6 +27,9 @@ class TelegramUploadClient(TransferClient):
     parallel_upload_blocks = PARALLEL_UPLOAD_BLOCKS
 
     def __init__(self, *args, **kwargs):
+        self.parallel_upload_blocks = get_environment_integer(
+            "TELEGRAM_UPLOAD_PARALLEL_UPLOAD_BLOCKS", self.parallel_upload_blocks, minimum=1
+        )
         self.upload_semaphore = asyncio.Semaphore(self.parallel_upload_blocks)
         super().__init__(*args, **kwargs)
 

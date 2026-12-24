@@ -22,9 +22,13 @@ def get_proxy_environment_variable():
 def parse_proxy_string(proxy: Optional[str]):
     if not proxy:
         return None
-    proxy_parsed = urlparse(proxy)
-    if not proxy_parsed.scheme or not proxy_parsed.hostname or not proxy_parsed.port:
-        raise TelegramProxyError("Malformed proxy address: {}".format(proxy))
+    try:
+        proxy_parsed = urlparse(proxy)
+        port = proxy_parsed.port
+    except ValueError as error:
+        raise TelegramProxyError("Malformed proxy URL. Check its hostname and port.") from error
+    if not proxy_parsed.scheme or not proxy_parsed.hostname or not port:
+        raise TelegramProxyError("Malformed proxy URL. Check its scheme, hostname, and port.")
     if proxy_parsed.scheme == "mtproxy":
         return ("mtproxy", proxy_parsed.hostname, proxy_parsed.port, proxy_parsed.username)
     try:
@@ -40,5 +44,5 @@ def parse_proxy_string(proxy: Optional[str]):
         "socks5": socks.SOCKS5,
     }.get(proxy_parsed.scheme)
     if proxy_type is None:
-        raise TelegramProxyError("Unsupported proxy type: {}".format(proxy_parsed.scheme))
+        raise TelegramProxyError("Unsupported proxy scheme. Use HTTP, SOCKS4, SOCKS5, or MTProto.")
     return (proxy_type, proxy_parsed.hostname, proxy_parsed.port, True, proxy_parsed.username, proxy_parsed.password)

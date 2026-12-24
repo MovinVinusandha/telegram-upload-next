@@ -26,9 +26,9 @@ if TYPE_CHECKING:
 def is_valid_file(file, error_logger=None):
     error_message = None
     if not os.path.lexists(file):
-        error_message = 'File "{}" does not exist.'.format(file)
+        error_message = 'Skipping "{}" because the file does not exist. Check the path.'.format(file)
     elif not os.path.getsize(file):
-        error_message = 'File "{}" is empty.'.format(file)
+        error_message = 'Skipping "{}" because it is empty.'.format(file)
     if error_message and error_logger is not None:
         error_logger(error_message)
     return error_message is None
@@ -177,12 +177,12 @@ class File(FileIO):
             try:
                 thumb = get_file_thumb(self.path)
             except ThumbError as e:
-                write('{}'.format(e), err=True, style="error")
+                write(f'Warning: Skipping thumbnail for {self.path!r}. {e}', err=True, style="warning")
         elif self.is_custom_thumbnail:
             if not isinstance(self._thumbnail, str):
                 raise TypeError('Invalid type for thumbnail: {}'.format(type(self._thumbnail)))
             elif not os.path.lexists(self._thumbnail):
-                raise TelegramInvalidFile('{} thumbnail file does not exists.'.format(self._thumbnail))
+                raise TelegramInvalidFile(f'Thumbnail file {self._thumbnail!r} does not exist. Check --thumbnail-file.')
             thumb = self._thumbnail
         return thumb
 

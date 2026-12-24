@@ -1,11 +1,13 @@
 import getpass
+import json
 import re
+import sqlite3
 import sys
 from typing import Union
 
 import click
 import telethon.sync  # noqa: F401 - enables synchronous Telethon calls
-from telethon.errors import ApiIdInvalidError, PhoneNumberInvalidError, UpdateAppToLoginError
+from telethon.errors import ApiIdInvalidError, PasswordHashInvalidError, PhoneNumberInvalidError, UpdateAppToLoginError
 from telethon.network import ConnectionTcpMTProxyRandomizedIntermediate
 from telethon.tl.types import User, InputPeerUser
 
@@ -17,7 +19,7 @@ from telegram_upload.client.proxy import (
 from telegram_upload.client.telegram_download_client import TelegramDownloadClient
 from telegram_upload.client.telegram_upload_client import TelegramUploadClient
 from telegram_upload.config import SESSION_FILE, load_config
-from telegram_upload.exceptions import InvalidApiFileError, TelegramUploadError
+from telegram_upload.exceptions import InvalidApiFileError, InvalidConfigError, TelegramUploadError
 from telegram_upload.terminal import account_prompt
 from telegram_upload.transfer.download import get_message_file_attribute as get_message_file_attribute
 
@@ -45,15 +47,35 @@ def phone_match(value):
 
 class TelegramManagerClient(TelegramUploadClient, TelegramDownloadClient):
     def __init__(self, config_file, proxy=None, **kwargs):
-        config = load_config(config_file)
+        try:
+            config = load_config(config_file)
+        except (json.JSONDecodeError, UnicodeError) as error:
+            raise InvalidConfigError("Invalid config file. Check that it contains valid UTF-8 JSON.") from error
+        api_id = config.get("api_id") if isinstance(config, dict) else None
+        if isinstance(api_id, str) and re.fullmatch(r"[0-9]{1,10}", api_id):
+            api_id = int(api_id)
+        if (
+            not isinstance(config, dict)
+            or type(api_id) is not int
+            or not 0 < api_id < 2**31
+            or not isinstance(config.get("api_hash"), str)
+            or not config["api_hash"].strip()
+            or ("session" in config and not isinstance(config["session"], str))
+        ):
+            raise InvalidConfigError("Check api_id, api_hash, and the optional session path in your config file.")
         self.config_file = config_file
         proxy = proxy if proxy is not None else get_proxy_environment_variable()
         proxy = parse_proxy_string(proxy)
         if proxy and proxy[0] == 'mtproxy':
             proxy = proxy[1:]
             kwargs['connection'] = ConnectionTcpMTProxyRandomizedIntermediate
-        super().__init__(config.get('session', SESSION_FILE), config['api_id'], config['api_hash'],
-                         proxy=proxy, **kwargs)
+        try:
+            super().__init__(config.get("session", SESSION_FILE), api_id, config["api_hash"], proxy=proxy, **kwargs)
+        except sqlite3.DatabaseError as error:
+            raise TelegramUploadError(
+                "Could not open the Telegram session database. Check its path and permissions, and close other "
+                "processes using it. If it is damaged, configure a new session path and sign in again."
+            ) from error
 
     def start(
             self,
@@ -70,10 +92,16 @@ class TelegramManagerClient(TelegramUploadClient, TelegramDownloadClient):
             return super().start(phone=phone, password=password, bot_token=bot_token, force_sms=force_sms,
                                  code_callback=code_callback, first_name=first_name, last_name=last_name,
                                  max_attempts=max_attempts)
-        except ApiIdInvalidError:
-            raise InvalidApiFileError(self.config_file)
+        except ApiIdInvalidError as error:
+            raise InvalidApiFileError(self.config_file) from error
         except PhoneNumberInvalidError as error:
             raise TelegramUploadError('Telegram rejected the phone number. Check the country code and number.') from error
+        except PasswordHashInvalidError as error:
+            raise TelegramUploadError("Telegram rejected the two-step verification password.") from error
+        except RuntimeError as error:
+            if str(error) != f"{max_attempts} consecutive sign-in attempts failed. Aborting":
+                raise
+            raise TelegramUploadError("Telegram sign-in attempts exhausted. Request a fresh verification code.") from error
         except UpdateAppToLoginError as error:
             raise TelegramUploadError(
                 'Telegram requires a newer login client. Rebuild the Docker image or update your installation.'
