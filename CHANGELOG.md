@@ -19,7 +19,8 @@ This project is an independently maintained fork of [Nekmo/telegram-upload](http
 
 #### Fixed
 
-- Report actionable Telegram, network, configuration, and filesystem errors while keeping proxy credentials out of error messages.
+- Report actionable Telegram, network, configuration, and filesystem errors while masking recognized credentials in diagnostics and transfer labels.
+- Preserve the initiating transfer error during shutdown and report additional worker and cleanup failures.
 - Return status 29 for unconfirmed downloads and 28 for filesystem out-of-space errors. Report concurrent batches interrupted by a transfer failure as failed or partially successful.
 - Exit with guidance when Telegram rejects API credentials so the configuration can be corrected explicitly.
 - Count upload bytes as chunks are acknowledged and report album completion after Telegram confirms delivery.

@@ -5,13 +5,15 @@ import asyncio
 import errno
 import logging
 import sys
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import wraps
 from traceback import walk_tb
 
 import click
 from rich.logging import RichHandler
 
-from telegram_upload.terminal import console, write
+from telegram_upload.terminal import console, protect_credentials, redact, register_proxy, write
 from telethon.errors import (
     AuthKeyDuplicatedError,
     AuthKeyUnregisteredError,
@@ -142,6 +144,30 @@ def failure_reason(error):
     return "Unexpected error. Run again with --debug for diagnostic details."
 
 
+_secondary_failures = ContextVar("secondary_transfer_failures", default=None)
+
+
+def report_secondary_failure(error):
+    failures = _secondary_failures.get()
+    if failures is None:
+        write(f"Warning: Additional transfer error. {failure_reason(error)}", err=True, style="warning")
+    else:
+        failures.append(error)
+
+
+@contextmanager
+def preserve_failure(cleanup):
+    try:
+        yield
+    except BaseException:
+        try:
+            cleanup()
+        except Exception as error:
+            report_secondary_failure(error)
+        raise
+    else:
+        cleanup()
+
 def log_failure(operation, error):
     # RPC messages and exception arguments can contain credentials or request data.
     # Record only exception types and frame locations, including chained causes.
@@ -151,9 +177,9 @@ def log_failure(operation, error):
     seen = set()
     while error is not None and id(error) not in seen:
         seen.add(id(error))
-        logger.debug("%s: %s", operation, type(error).__name__)
+        logger.debug("%s", redact(f"{operation}: {type(error).__name__}"))
         for frame, line in walk_tb(error.__traceback__):
-            logger.debug("  %s:%d in %s", frame.f_globals.get("__name__", "?"), line, frame.f_code.co_name)
+            logger.debug("%s", redact(f"  {frame.f_globals.get('__name__', '?')}:{line} in {frame.f_code.co_name}"))
         error = error.__cause__ or (None if error.__suppress_context__ else error.__context__)
 
 
@@ -162,6 +188,8 @@ def catch(fn, *, operation=None, debug=False):
     def wrap(*args, **kwargs):
         try:
             return fn(*args, **kwargs)
+        except asyncio.CancelledError:
+            raise click.Abort() from None
         except (click.ClickException, click.Abort, click.exceptions.Exit):
             raise
         except Exception as error:
@@ -183,7 +211,18 @@ def diagnostics(operation):
         @click.option("--debug", is_flag=True, help="Show diagnostic exception types and stack locations on stderr.")
         @wraps(callback)
         def invoke(*args, debug=False, **kwargs):
-            return catch(callback, operation=operation, debug=debug)(*args, **kwargs)
+            with protect_credentials():
+                register_proxy(kwargs.get("proxy"))
+                failures = []
+                token = _secondary_failures.set(failures)
+                try:
+                    return catch(callback, operation=operation, debug=debug)(*args, **kwargs)
+                finally:
+                    _secondary_failures.reset(token)
+                    for error in failures:
+                        write(f"Warning: Additional transfer error. {failure_reason(error)}", err=True, style="warning")
+                        if debug:
+                            log_failure(operation, error)
 
         return invoke
 

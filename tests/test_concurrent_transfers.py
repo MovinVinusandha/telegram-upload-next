@@ -291,3 +291,58 @@ def test_upload_interrupt_cleans_thumbnails_and_marks_queued_files(tmp_path, mon
     assert all(file.closed for file in opened)
     assert not list(tmp_path.glob("*.jpg"))
     assert "5 files | 0 successful, 0 failed, 0 skipped, 5 cancelled" in capsys.readouterr().err
+
+
+def test_cli_reports_peer_cleanup_error_and_retains_first_failure(monkeypatch):
+    from telegram_upload.cli import commands
+    from telegram_upload.exceptions import TelegramUploadDataLoss, TelegramProxyError
+
+    completed = []
+    source_closed = []
+
+    def files():
+        try:
+            yield from range(20)
+        finally:
+            source_closed.append(True)
+
+    async def scenario():
+        peer_started = asyncio.Event()
+
+        async def transfer(index):
+            if index == 0:
+                completed.append(index)
+            elif index == 1:
+                await peer_started.wait()
+                raise TelegramUploadDataLoss("First transfer failed.")
+            else:
+                peer_started.set()
+                try:
+                    await asyncio.Future()
+                finally:
+                    raise TelegramProxyError("Peer cleanup failed.")
+
+        await run_transfers(files(), transfer, 2)
+
+    def disconnect():
+        raise PermissionError("Disconnect detail")
+
+    client = SimpleNamespace(
+        start=lambda: None,
+        disconnect=disconnect,
+        configure_transfer_retries=lambda *args: None,
+        find_files=lambda *args, **kwargs: [],
+        download_files_concurrently=lambda *args: async_to_sync(scenario()),
+    )
+    monkeypatch.setattr(commands, "TelegramManagerClient", lambda *args, **kwargs: client)
+    result = CliRunner().invoke(download, ["--debug", "--config", "unused.json", "--concurrent", "2"])
+    assert result.exit_code == 29
+    assert completed == [0]
+    assert source_closed == [True]
+    assert "Error: Download failed. First transfer failed." in result.output
+    assert "Warning: Additional transfer error. Peer cleanup failed." in result.output
+    assert "Download: PermissionError" in result.output
+    assert "Disconnect detail" not in result.output
+    assert result.output.count("First transfer failed.") == 1
+    assert " | Failed" in result.output
+    assert result.output.index("Transfer summary") < result.output.index("Warning: Additional transfer error")

@@ -1,4 +1,4 @@
-import getpass
+import logging
 import json
 import re
 import sqlite3
@@ -20,13 +20,20 @@ from telegram_upload.client.telegram_download_client import TelegramDownloadClie
 from telegram_upload.client.telegram_upload_client import TelegramUploadClient
 from telegram_upload.config import SESSION_FILE, load_config
 from telegram_upload.exceptions import InvalidApiFileError, InvalidConfigError, TelegramUploadError
-from telegram_upload.terminal import account_prompt
+from telegram_upload.terminal import account_prompt, register_credentials, register_proxy
 from telegram_upload.transfer.download import get_message_file_attribute as get_message_file_attribute
 
 if sys.version_info < (3, 8):
     cached_property = property
 else:
     from functools import cached_property
+
+
+# Telethon can log complete request objects even at ERROR level.
+_transport_logger = logging.getLogger("telegram_upload.transport")
+_transport_logger.setLevel(logging.CRITICAL + 1)
+_transport_logger.propagate = False
+_transport_logger.addHandler(logging.NullHandler())
 
 
 BOT_USER_MAX_FILE_SIZE = 52428800  # 50MB
@@ -63,9 +70,12 @@ class TelegramManagerClient(TelegramUploadClient, TelegramDownloadClient):
             or ("session" in config and not isinstance(config["session"], str))
         ):
             raise InvalidConfigError("Check api_id, api_hash, and the optional session path in your config file.")
+        register_credentials(config["api_hash"], config.get("session"))
         self.config_file = config_file
         proxy = proxy if proxy is not None else get_proxy_environment_variable()
+        register_proxy(proxy)
         proxy = parse_proxy_string(proxy)
+        kwargs.setdefault("base_logger", _transport_logger)
         if proxy and proxy[0] == 'mtproxy':
             proxy = proxy[1:]
             kwargs['connection'] = ConnectionTcpMTProxyRandomizedIntermediate
@@ -79,11 +89,12 @@ class TelegramManagerClient(TelegramUploadClient, TelegramDownloadClient):
 
     def start(
             self,
-            phone=lambda: click.prompt('Please enter your phone number with its country code', type=phone_match),
-            password=lambda: getpass.getpass('Please enter your password: '),
+            phone=lambda: click.prompt('Please enter your phone number with its country code', type=phone_match, err=True),
+            password=lambda: account_prompt('Please enter your password', password=True),
             *,
             bot_token=None, force_sms=False, code_callback=None,
             first_name='New User', last_name='', max_attempts=3):
+        register_credentials(bot_token)
         if code_callback is None:
             def code_callback():
                 return account_prompt("Enter the Telegram verification code", password=True)

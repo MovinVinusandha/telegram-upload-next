@@ -18,7 +18,7 @@ from rich.table import Table
 from rich.text import Text
 
 from telegram_upload import __version__
-from telegram_upload.terminal import console, supports_live
+from telegram_upload.terminal import console, redact, supports_live
 
 from telegram_upload.exceptions import TelegramInvalidFile, failure_reason
 from telegram_upload.utils import sizeof_fmt
@@ -190,7 +190,7 @@ class TransferDisplay:
         if not self.interactive or not enabled:
             return
         # Phone-number destinations may include spaces, dashes, or parentheses.
-        label = str(chat)
+        label = redact(str(chat))
         if not re.fullmatch(r"(?:me|@[a-zA-Z0-9_]+|[a-zA-Z][a-zA-Z0-9_]*|-[0-9]+)", label):
             label = "Selected chat"
         label_count = "file" if self.total == 1 else "files"
@@ -289,7 +289,7 @@ class TransferDisplay:
             self.live.start(refresh=True)
 
     def text(self, message, style=""):
-        message = message.encode(self.console.encoding, "backslashreplace").decode(self.console.encoding)
+        message = redact(message).encode(self.console.encoding, "backslashreplace").decode(self.console.encoding)
         return Text(message, style=style)
 
     def write(self, message, *, style="info"):
@@ -297,7 +297,7 @@ class TransferDisplay:
 
     def start(self, name, size, *, announce=True):
         self.index += 1
-        item = TransferProgress(self, name, size, self.index)
+        item = TransferProgress(self, redact(str(name)), size, self.index)
         self.active.append(item)
         if announce:
             self.current_transfer.set(item)

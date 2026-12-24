@@ -1,4 +1,5 @@
 import errno
+import json
 from inspect import signature
 
 import pytest
@@ -114,3 +115,59 @@ def test_invalid_upload_chunk_setting_is_reported(tmp_path, monkeypatch):
     result = CliRunner().invoke(commands.upload, ["--config", str(config), "input.bin"])
     assert result.exit_code == 31
     assert "TELEGRAM_UPLOAD_PARALLEL_UPLOAD_BLOCKS must be at least 1" in result.output
+
+
+@pytest.mark.parametrize("option", ["--misspelled-proxy", "--concurrent"])
+def test_usage_errors_do_not_echo_pasted_credentials(option):
+    secret = "arbitrary-secret-input"
+    result = CliRunner().invoke(commands.upload, [f"{option}={secret}"])
+    assert result.exit_code == 2
+    assert secret not in result.output
+
+
+def test_config_and_proxy_credentials_are_redacted_from_dynamic_error_paths(tmp_path, monkeypatch, caplog):
+    from telethon.client import telegrambaseclient
+
+    from telegram_upload.client.telegram_manager_client import TelegramManagerClient
+
+    monkeypatch.setattr(telegrambaseclient, "python_socks", True)
+    config = tmp_path / "config.json"
+    session = str(tmp_path / "private-session")
+    config.write_text(json.dumps({"api_id": 123, "api_hash": "fake-api-hash", "session": session}))
+
+    def start(client):
+        print("Signed in successfully as Private Name")
+        client._log["telethon.client.auth"].error("Raw API hash: %s", "fake-api-hash")
+        raise PermissionError(
+            errno.EACCES, "raw detail", f"fake-api-hash/{session}/proxy-password/input.bin"
+        )
+
+    monkeypatch.setattr(TelegramManagerClient, "start", start)
+    result = CliRunner().invoke(
+        commands.download,
+        ["--debug", "--config", str(config), "--proxy", "socks5://proxy-user:proxy-password@localhost:1234"],
+    )
+    assert result.exit_code == 1
+    assert "input.bin" in result.output
+    assert "PermissionError" in result.output
+    for credential in ("fake-api-hash", "private-session", "proxy-password", "Private Name", "Raw API hash"):
+        assert credential not in result.output
+        assert credential not in caplog.text
+
+
+def test_secret_prompt_refuses_echo_fallback(monkeypatch, capsys):
+    import getpass
+    import warnings
+
+    import click
+
+    from telegram_upload.terminal import account_prompt
+
+    def insecure_prompt(*args, **kwargs):
+        warnings.warn("echo unavailable", getpass.GetPassWarning)
+        pytest.fail("Prompt continued into echoed input")
+
+    monkeypatch.setattr(click, "prompt", insecure_prompt)
+    with pytest.raises(click.Abort):
+        account_prompt("Verification code", password=True)
+    assert "Unable to hide credential input" in capsys.readouterr().err

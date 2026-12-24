@@ -4,7 +4,7 @@
 import os
 import re
 import sys
-from contextlib import ExitStack, nullcontext
+from contextlib import ExitStack, nullcontext, redirect_stdout
 from glob import glob
 
 import click
@@ -20,7 +20,14 @@ from telegram_upload.config import default_config, CONFIG_FILE
 from telegram_upload.terminal import Command, write
 from telegram_upload.transfer.concurrent import MAX_CONCURRENT, transfer_limit
 from telegram_upload.transfer.download import KeepDownloadSplitFiles, JoinDownloadSplitFiles, get_message_file_attribute
-from telegram_upload.exceptions import SESSION_ERRORS, TelegramInvalidFile, TelegramUploadError, diagnostics, failure_reason
+from telegram_upload.exceptions import (
+    SESSION_ERRORS,
+    TelegramInvalidFile,
+    TelegramUploadError,
+    diagnostics,
+    failure_reason,
+    preserve_failure,
+)
 from telegram_upload.transfer.upload import NoDirectoriesFiles, RecursiveFiles, NoLargeFiles, SplitFiles, is_valid_file
 from telegram_upload.utils import async_to_sync, amap, sync_to_async_iterator
 
@@ -64,6 +71,13 @@ def effective_concurrency(requested, sequential=False):
         write(f"Warning: {sequential} require sequential transfers; using 1.", err=True, style="warning")
         return 1
     return limit
+
+def start_client(client):
+    # Telethon's sign-in banner prints the account name directly to stdout.
+    # The CLI's account prompts use stderr and remain visible.
+    with open(os.devnull, "w") as sink, redirect_stdout(sink):
+        client.start()
+
 
 def get_file_display_name(message):
     display_name_parts = []
@@ -204,8 +218,8 @@ def upload(files, to, config, delete_on_success, print_file_id, force_file, forw
     )
     client = TelegramManagerClient(config or default_config(), proxy=proxy)
     with ExitStack() as stack:
-        stack.callback(client.disconnect)
-        client.start()
+        stack.enter_context(preserve_failure(client.disconnect))
+        start_client(client)
         display = stack.enter_context(TransferDisplay("Uploading"))
         display.concurrency = limit
         client.transfer_display = display
@@ -329,8 +343,8 @@ def download(from_, config, delete_on_success, proxy, split_files, interactive, 
     )
     client = TelegramManagerClient(config or default_config(), proxy=proxy)
     with ExitStack() as stack:
-        stack.callback(client.disconnect)
-        client.start()
+        stack.enter_context(preserve_failure(client.disconnect))
+        start_client(client)
         display = stack.enter_context(TransferDisplay("Downloading"))
         display.concurrency = limit
         client.transfer_display = display
@@ -399,8 +413,8 @@ def message(messages, to, config, parse_mode, forward, proxy, interactive):
     forward_destinations = tuple(_message_destination(value) for value in forward)
     client = TelegramManagerClient(config or default_config(), proxy=proxy)
     with ExitStack() as stack:
-        stack.callback(client.disconnect)
-        client.start()
+        stack.enter_context(preserve_failure(client.disconnect))
+        start_client(client)
         if interactive and to is None:
             write("Select the recipient dialog of the messages:")
             write("[SPACE] Select dialog [ENTER] Send")
@@ -440,7 +454,7 @@ def main():
         write(f"A command is required. Available commands: {', '.join(commands)}", err=True, style="error")
         sys.exit(1)
     if sys.argv[1] not in commands:
-        write(f"Invalid command {sys.argv[1]!r}. Available commands: {', '.join(commands)}", err=True, style="error")
+        write(f"Invalid command. Available commands: {', '.join(commands)}", err=True, style="error")
         sys.exit(1)
     fn = commands[sys.argv[1]]
     sys.argv = [sys.argv[0]] + sys.argv[2:]

@@ -322,8 +322,10 @@ If a source checkout stops working after its dependencies change, run `uv sync -
 
 Transfer status, warnings, errors, and optional diagnostics go to stderr. Redirected output uses plain lines.
 Use `--debug` to include exception types and stack locations, including chained causes. The diagnostic
-stack omits exception arguments, request payloads, source lines, and local variables. Review filenames and
-other identifying information before sharing logs.
+stack omits exception arguments, request payloads, source lines, and local variables. The CLI keeps
+raw Telethon transport logs out of terminal output and masks recognized credentials in error messages
+and transfer labels. Review filenames and other identifying information before sharing logs.
+For first-time sign-in, use a terminal that can hide verification codes and passwords.
 
 For example, a malformed configuration produces:
 
@@ -349,7 +351,8 @@ and the permissions of the account running the command. For connection failures,
 
 A download batch can finish other files before returning 29 for an unconfirmed download. Completed files
 remain available. In a concurrent batch, an exception stops pending work and may cancel active peers. Check
-the summary before rerunning the whole batch. A rate-limit failure includes the wait Telegram requested.
+the summary before rerunning the whole batch. The first error determines the exit status. Additional worker
+and cleanup failures appear as warnings after the transfer display closes. A rate-limit failure includes the wait Telegram requested.
 
 ## More documentation
 
