@@ -19,7 +19,7 @@ class TestShowCheckboxList(unittest.TestCase):
 
         async_to_sync(show_checkboxlist(aiterator()))
 
-    @patch('click.echo')
+    @patch('telegram_upload.cli.interactive.write')
     def test_empty(self, m):
         async def aiterator():
             for item in []:
@@ -40,7 +40,7 @@ class TestShowRadioList(unittest.TestCase):
 
         async_to_sync(show_radiolist(aiterator()))
 
-    @patch('click.echo')
+    @patch('telegram_upload.cli.interactive.write')
     def test_empty(self, m):
         async def aiterator():
             for item in []:
@@ -129,3 +129,15 @@ class TestInteractiveListRendering(unittest.IsolatedAsyncioTestCase):
                 app = Application(layout=Layout(widget), input=terminal_input, output=DummyOutput())
                 terminal_input.send_text(" \r")
                 self.assertEqual(await app.run_async(), expected)
+
+
+def test_rich_commands_keep_redirected_help_plain():
+    from click.testing import CliRunner
+
+    from telegram_upload.cli.commands import download, message, upload
+
+    for command in (upload, download, message):
+        result = CliRunner().invoke(command, ["--help"], env={"NO_COLOR": "1"})
+        assert result.exit_code == 0
+        assert "Usage:" in result.output and "Options:" in result.output
+        assert "Example:" in result.output and "\x1b" not in result.output

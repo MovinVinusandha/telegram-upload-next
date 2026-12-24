@@ -15,7 +15,9 @@ from telethon.client.downloads import MIN_CHUNK_SIZE
 from telethon.crypto import AES
 
 from telegram_upload.client.transfer_client import TransferClient
+from telegram_upload.cli.transfer_display import failure_reason
 from telegram_upload.transfer.concurrent import run_transfers
+from telegram_upload.terminal import write
 from telegram_upload.transfer.progress import get_progress_bar
 from telegram_upload.transfer.download import DownloadFile
 from telegram_upload.exceptions import TelegramUploadDataLoss, TelegramUploadNoSpaceError
@@ -66,13 +68,13 @@ class TelegramDownloadClient(TransferClient):
                 ))
                 download_file.set_download_file_name(file_name)
                 if item is not None:
-                    item.finish("Completed" if file_name else "Failed")
+                    item.finish("Completed" if file_name else "Failed", None if file_name else "No file was returned")
                 elif file_name:
-                    bar.label = f'Downloaded  "{file_name}"'
-                    bar.update(1, 1)
+                    bar.stop()
+                    write(f"Downloaded {file_name!r}", style="success", err=True)
             finally:
                 if bar is not None:
-                    bar.render_finish()
+                    bar.stop()
             if delete_on_success and file_name:
                 if download_file.join_strategy is None:
                     self.delete_messages(entity, [download_file.message])
@@ -131,16 +133,16 @@ class TelegramDownloadClient(TransferClient):
                 )
                 download_file.set_download_file_name(file_name)
                 if progress:
-                    progress.finish("Completed" if file_name else "Failed")
+                    progress.finish("Completed" if file_name else "Failed", None if file_name else "No file was returned")
                 if delete_on_success and file_name:
                     await invoke_async(self.delete_messages, entity, [download_file.message])
             except asyncio.CancelledError:
                 if progress:
                     progress.finish("Cancelled")
                 raise
-            except Exception:
+            except Exception as error:
                 if progress and not progress.finished:
-                    progress.finish("Failed")
+                    progress.finish("Failed", failure_reason(error))
                 raise
             finally:
                 reserved_bytes -= remaining

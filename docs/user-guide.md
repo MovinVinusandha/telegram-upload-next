@@ -94,23 +94,19 @@ The default chat is **Saved Messages** (`me`). Later runs reuse your login sessi
 
 ## Transfer progress and results
 
-Both `telegram-upload` and `telegram-download` report transferred bytes, file size, percentage, average speed, and estimated time remaining. Narrow terminals shorten filenames and show fewer metrics so progress rows stay within the available width. Redirected stderr and CI logs show newline-delimited start, wait, retry, and result messages with a final summary. There are no progress-specific flags. `--print-file-id` continues to write file IDs to stdout.
+On a terminal, both transfer commands open a compact Rich header with the version, direction, selected chat, and effective concurrency. The header includes the file count and total size when available. Uploads using `--print-file-id` omit the header and continue writing file IDs to stdout.
 
-```text
-[1/2] Completed 'report.pdf' | 2.0MiB/2.0MiB (100.0%) | 1.0MiB/s | ETA 0s
-[2/2] Completed 'notes.txt' | 1.0KiB/1.0KiB (100.0%) | 2.0KiB/s | ETA 0s
-Transfer summary: 2 files | 2 successful, 0 failed, 0 skipped, 0 cancelled | 2.0MiB transferred | 2.5s
-```
+The dashboard shows one row per active file with its batch position, such as `[2/3]`, and a progress bar, percentage, bytes transferred, size, speed, and estimated time remaining. The batch line shows progress in bytes, aggregate speed, and elapsed time. A second line counts active, waiting, completed, failed, and cancelled files. Narrow terminals shorten filenames and reduce the metrics shown.
 
-The file counter uses the total when the command knows it in advance. Streaming upload inputs show the current file number. Split parts count as individual transfers. The byte total includes successful transfers only. Invalid or empty upload arguments are skipped, and Ctrl+C cancels the active transfer. Pending album items are counted as cancelled if you interrupt before Telegram confirms the album. The summary also indicates interruptions between files. If a command stops early and the total is known, the summary shows how many files were left unprocessed.
+Files start in **Preparing** and move to **Uploading** or **Downloading** as progress arrives. When Telegram asks the client to wait, **FloodWait** shows the remaining delay. **Retrying** shows a connection retry. Retry warnings include the attempt number. Restarted transfers use the latest byte count, so an earlier attempt does not inflate progress.
 
-With concurrent transfers, the status line reports the effective limit, active and waiting files, outcomes, and overall progress. In an interactive terminal, each concurrent transfer has its own live row. On Ctrl+C, active and queued files are counted as cancelled when the total is known. Completed files remain available.
+An upload can reach 100% while Telegram is still confirming delivery. Album items wait for confirmation of the whole album. Downloads complete after each file or part is saved. Joining, forwarding, and deletion can still report a separate error.
 
-```text
-Concurrency 2 | 2 active | 1 waiting | 0 completed | 0 failed | 0/3 processed
-```
+The final summary counts successful, failed, skipped, and cancelled files. It reports successful bytes and average throughput over the full run. Individual failure lines name the affected files and give a reason when available. Split parts count as individual transfers. When the total is unknown, streaming uploads show the file number alone, such as `[2]`.
 
-A transfer can reach 100% while Telegram is still confirming delivery. Album items are marked complete after Telegram confirms the group. Downloads are marked complete after saving each file or split part. Joining, forwarding, or deletion can still report a separate error. Request retries preserve acknowledged bytes. If a transfer restarts and reports a lower byte count, the display records the restart. The speed estimate uses bytes transferred since that reset. When the file size is unknown, the percentage and ETA remain unavailable.
+Press Ctrl+C to stop. Completed files are preserved. Active transfers and album items that still need confirmation count as cancelled. Concurrent transfers also count known queued files as cancelled. A sequential operation that stops early can report files left unprocessed.
+
+Redirected stderr and dumb terminals receive plain start, retry, and result lines with a summary. Capture those messages with `telegram-download --concurrent 3 2>transfer.log`. Set `NO_COLOR=1` to turn off styling colours while keeping the live dashboard on a supported terminal. Click's `--help` remains plain when redirected.
 
 ## Upload
 
@@ -228,7 +224,7 @@ Run `telegram-upload -i` to select files in the current directory and choose a d
 
 ## Configuration and proxies
 
-The default credentials file is `~/.config/telegram-upload.json` and the default login session is `~/.config/telegram-upload.session`. Keep both private. Set `TELEGRAM_UPLOAD_CONFIG_DIRECTORY` before launching to move both defaults. Use `--config PATH` to select an existing JSON file with `api_id`, `api_hash`, and an optional `session` path. Give concurrent processes and different machines separate session files and sign in separately.
+The default credentials file is `~/.config/telegram-upload.json` and the default login session is `~/.config/telegram-upload.session`. Keep both private. The CLI hides your API hash, verification code, and password while you type. Set `TELEGRAM_UPLOAD_CONFIG_DIRECTORY` before launching to move both defaults. Use `--config PATH` to select an existing JSON file with `api_id`, `api_hash`, and an optional `session` path. Give concurrent processes and different machines separate session files and sign in separately.
 
 For example, save the following as `work.json` and substitute your API credentials. Use an absolute session path if you run commands from different directories.
 

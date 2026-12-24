@@ -12,7 +12,8 @@ This project is an independently maintained fork of [Nekmo/telegram-upload](http
 
 - Added `--concurrent` for independent uploads and downloads, defaulting to one and capped at three.
 
-- Added live upload and download metrics, per-file outcomes, and batch summaries on stderr. Redirected output uses plain log lines.
+- Added a Rich terminal dashboard for uploads and downloads with a batch header, per-file metrics, retry and FloodWait countdowns, and final outcomes. Redirected stderr uses plain log lines.
+- Styled interactive help and terminal messages and hid API hashes and verification codes during entry.
 
 #### Fixed
 

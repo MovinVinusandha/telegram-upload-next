@@ -10,6 +10,8 @@ from telethon.crypto import AES
 from telethon.tl import types, functions, TLRequest
 from telethon.utils import pack_bot_file_id
 
+from telegram_upload.cli.transfer_display import failure_reason
+from telegram_upload.terminal import write
 from telegram_upload.transfer.concurrent import run_transfers
 from telegram_upload.transfer.progress import get_progress_bar
 from telegram_upload.client.transfer_client import TransferClient
@@ -58,7 +60,7 @@ class TelegramUploadClient(TransferClient):
                         if progress:
                             progress.waiting()
                     elif progress:
-                        progress.finish("Failed")
+                        progress.finish("Failed", "Telegram did not return media")
             finally:
                 for file in files_group:
                     if not file.closed:
@@ -134,7 +136,7 @@ class TelegramUploadClient(TransferClient):
             return async_to_sync(self._send_file_message_async(entity, file, thumb, progress))
         finally:
             if bar is not None:
-                bar.render_finish()
+                bar.stop()
 
     @contextmanager
     def _file_thumbnail(self, file):
@@ -153,8 +155,8 @@ class TelegramUploadClient(TransferClient):
         with self._file_thumbnail(file) as thumb:
             kwargs = {"progress": progress} if progress is not None else {}
             message = self.send_one_file(entity, file, send_as_media, thumb=thumb, **kwargs)
-        if message is None:
-            click.echo('Failed to upload file "{}"'.format(file.file_name), err=True)
+        if message is None and progress is None:
+            write('Failed to upload file "{}"'.format(file.file_name), err=True, style='error')
         return message
 
     def _complete_upload(self, file, message, delete_on_success, print_file_id, forward, confirmed_parts):
@@ -174,7 +176,9 @@ class TelegramUploadClient(TransferClient):
                 return
             del confirmed_parts[file.part_group]
 
-        click.echo('Deleting "{}"'.format(file.path))
+        display = self.transfer_display
+        with display.pause_live_rows() if display else nullcontext():
+            write('Deleting "{}"'.format(file.path))
         os.remove(file.path)
 
     def send_files(self, entity, files: Iterable[File], delete_on_success=False, print_file_id=False,
@@ -187,7 +191,8 @@ class TelegramUploadClient(TransferClient):
             progress = None if send_as_media else self._start_upload_progress(file)
             message = self._prepare_file(entity, file, send_as_media, progress=progress)
             if progress and not send_as_media:
-                progress.finish("Completed" if message is not None else "Failed")
+                progress.finish("Completed" if message is not None else "Failed",
+                                None if message is not None else "Telegram did not return a message")
             if message is None:
                 continue
             if not send_as_media:
@@ -218,9 +223,9 @@ class TelegramUploadClient(TransferClient):
                 if progress:
                     progress.finish("Cancelled")
                 raise
-            except Exception:
+            except Exception as error:
                 if progress and not progress.finished:
-                    progress.finish("Failed")
+                    progress.finish("Failed", failure_reason(error))
                 raise
             finally:
                 if not file.closed:
