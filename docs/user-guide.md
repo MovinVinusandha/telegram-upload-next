@@ -94,7 +94,7 @@ The default chat is **Saved Messages** (`me`). Later runs reuse your login sessi
 
 ## Transfer progress and results
 
-Both `telegram-upload` and `telegram-download` report transferred bytes, file size, percentage, average speed, and estimated time remaining. A terminal shows a live line. Redirected stderr and CI logs show newline-delimited start, wait, retry, and result messages with a final summary. There are no progress-specific flags. `--print-file-id` continues to write file IDs to stdout.
+Both `telegram-upload` and `telegram-download` report transferred bytes, file size, percentage, average speed, and estimated time remaining. A terminal shows a live line. Narrow terminals shorten the filename and show fewer metrics so the line stays within the available width. Redirected stderr and CI logs show newline-delimited start, wait, retry, and result messages with a final summary. There are no progress-specific flags. `--print-file-id` continues to write file IDs to stdout.
 
 ```text
 [1/2] Completed 'report.pdf' | 2.0MiB/2.0MiB (100.0%) | 1.0MiB/s | ETA 0s
@@ -102,9 +102,9 @@ Both `telegram-upload` and `telegram-download` report transferred bytes, file si
 Transfer summary: 2 files | 2 successful, 0 failed, 0 skipped, 0 cancelled | 2.0MiB transferred | 2.5s
 ```
 
-The file counter uses the total when the command knows it in advance. Streaming upload inputs show the current file number. Split parts count as individual transfers. The byte total includes successful transfers only. Invalid or empty upload arguments are skipped, and Ctrl+C cancels the active transfer. If a command stops early and the total is known, the summary shows how many files were left unprocessed.
+The file counter uses the total when the command knows it in advance. Streaming upload inputs show the current file number. Split parts count as individual transfers. The byte total includes successful transfers only. Invalid or empty upload arguments are skipped, and Ctrl+C cancels the active transfer. Pending album items are counted as cancelled if you interrupt before Telegram confirms the album. The summary also indicates interruptions between files. If a command stops early and the total is known, the summary shows how many files were left unprocessed.
 
-A transfer can reach 100% while Telegram is still confirming delivery. Album items are marked complete after Telegram confirms the group. Downloads are marked complete after saving each file or split part. Joining, forwarding, or deletion can still report a separate error. Request retries preserve acknowledged bytes. If a callback reports a restart, the speed estimate starts over from that point.
+A transfer can reach 100% while Telegram is still confirming delivery. Album items are marked complete after Telegram confirms the group. Downloads are marked complete after saving each file or split part. Joining, forwarding, or deletion can still report a separate error. Request retries preserve acknowledged bytes. If a transfer restarts and reports a lower byte count, the display records the restart. The speed estimate uses bytes transferred since that reset. When the file size is unknown, the percentage and ETA remain unavailable.
 
 ## Upload
 
