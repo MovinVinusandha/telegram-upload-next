@@ -104,6 +104,12 @@ Transfer summary: 2 files | 2 successful, 0 failed, 0 skipped, 0 cancelled | 2.0
 
 The file counter uses the total when the command knows it in advance. Streaming upload inputs show the current file number. Split parts count as individual transfers. The byte total includes successful transfers only. Invalid or empty upload arguments are skipped, and Ctrl+C cancels the active transfer. Pending album items are counted as cancelled if you interrupt before Telegram confirms the album. The summary also indicates interruptions between files. If a command stops early and the total is known, the summary shows how many files were left unprocessed.
 
+With concurrent transfers, the status line reports the effective limit, active and waiting files, outcomes, and overall progress. The live line shows the file that most recently reported progress. On Ctrl+C, active and queued files are counted as cancelled when the total is known. Completed files remain available.
+
+```text
+Concurrency 2 | 2 active | 1 waiting | 0 completed | 0 failed | 0/3 processed
+```
+
 A transfer can reach 100% while Telegram is still confirming delivery. Album items are marked complete after Telegram confirms the group. Downloads are marked complete after saving each file or split part. Joining, forwarding, or deletion can still report a separate error. Request retries preserve acknowledged bytes. If a transfer restarts and reports a lower byte count, the display records the restart. The speed estimate uses bytes transferred since that reset. When the file size is unknown, the percentage and ETA remain unavailable.
 
 ## Upload
@@ -116,6 +122,7 @@ For filenames with spaces, quote each path. Supply files directly or use interac
 
 ```sh
 telegram-upload --to mychannel report.pdf notes.txt
+telegram-upload --concurrent 2 '*.mp4'
 telegram-upload --directories recursive --sort ./reports
 telegram-upload --caption '{file.name} ({file.size.for_humans})' report.pdf
 telegram-upload --album photo1.jpg photo2.jpg
@@ -127,6 +134,7 @@ Pass multiple paths or a quoted wildcard such as `'*.mkv'`. For chat arguments, 
 
 | Option | What it does |
 | --- | --- |
+| `--concurrent INTEGER` | Transfer up to this many independent files at once. Defaults to 1 and caps values above 3 with a warning. |
 | `--to CHAT` | Upload to the specified chat. Defaults to Saved Messages. |
 | `-f, --forward CHAT` | Forward each uploaded message. Repeat to add destinations. |
 | `--directories fail\|recursive` | Reject directory arguments by default or upload their contents recursively. |
@@ -166,11 +174,13 @@ Change to your intended output directory before running the command. The downloa
 
 ```sh
 telegram-download --from mychannel --history
+telegram-download --concurrent 3
 telegram-download --split-files join
 ```
 
 | Option | What it does |
 | --- | --- |
+| `--concurrent INTEGER` | Transfer up to this many independent files at once. Defaults to 1 and caps values above 3 with a warning. |
 | `-f, --from CHAT` | Download from the specified chat. Defaults to Saved Messages. |
 | `--history` | Scan the full history for documents. Use this or interactive mode. |
 | `-m, --split-files keep\|join` | Keep parts as separate files by default or reassemble consecutive parts starting at `.00`. |
@@ -194,6 +204,16 @@ telegram-download --from mychannel --delete-on-success
 ```
 
 This removes downloaded Telegram messages where your account has permission to delete them. Add `--history` only if you want the same action to apply to older matching messages throughout the chat.
+
+## Concurrent transfers
+
+Both commands accept positive integers with `--concurrent`. Zero, negative numbers, and non-integers produce a CLI usage error. For example, `--concurrent 10` prints `Warning: Maximum concurrent transfers is 3. Requested 10; using 3 instead.`
+
+File completion and upload message order can differ from input order. Uploads use one slot with a warning when combined with `--album`, `--sort`, `--large-files split`, `--forward`, or `--delete-on-success`. Downloads use one slot with a warning for `--split-files join`. Concurrent downloads use Telegram's numbered filename suffixes when an output name is already occupied.
+
+Retries and rate-limit waits occupy the same slot as the original file. Workers share Telegram's FloodWait cooldown and the existing per-request retry and wait limits apply. If a file raises a terminal error, the batch stops scheduling and cancels its other active transfers. Successful transfers are kept.
+
+More slots can increase network, memory, and disk usage. Thumbnail preparation and metadata inspection can still block the event loop briefly. A shared connection, disk speed, and Telegram rate limits can limit throughput gains. Reduce the number of slots if transfers slow down or repeatedly hit rate limits.
 
 ## Interactive mode and shared options
 
@@ -289,7 +309,7 @@ If a transfer appears stalled, check stderr for a connection retry or Telegram r
 | Session database is locked | Check for another running process using the same session file. Give concurrent processes different session paths. |
 | Session was revoked or Telegram reports an unregistered authorization key | Configure a new session path and sign in again. In Docker, put it in the mounted `/config` directory. |
 | Telegram reports a wrong session ID | Check for another process or machine sharing the session file. If you use a proxy and transfers fail, check its settings. |
-| Uploads repeatedly hit rate limits | Try `TELEGRAM_UPLOAD_PARALLEL_UPLOAD_BLOCKS=2` on Linux or macOS. In PowerShell, run `$env:TELEGRAM_UPLOAD_PARALLEL_UPLOAD_BLOCKS = '2'` before launching the command. |
+| Uploads repeatedly hit rate limits | Use `--concurrent 1` and check stderr for the wait duration. For upload chunk tuning, try `TELEGRAM_UPLOAD_PARALLEL_UPLOAD_BLOCKS=2` on Linux or macOS. In PowerShell, run `$env:TELEGRAM_UPLOAD_PARALLEL_UPLOAD_BLOCKS = '2'` before launching the command. |
 | Split parts did not join | Check that all numbered parts are present and that the destination has room for the assembled file. Move any existing file with the intended output name before retrying. |
 | Thumbnails are missing | Check that FFmpeg is installed and that the source format supports the preview you expect. |
 

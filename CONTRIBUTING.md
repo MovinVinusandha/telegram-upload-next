@@ -118,3 +118,5 @@ Keep the original workflow artifacts. Fix the failed environment approval or pub
 ## Transfer reporting
 
 The CLI owns `TransferDisplay` and passes its per-file callback to the clients. Callbacks receive absolute byte counts. Uploads report the sum of acknowledged chunks because requests can finish out of order. The clients report completion after delivery confirmation or after the download is published. Keep request retries independent of the renderer and mock Telegram calls in progress tests.
+
+Concurrent batches use a fixed number of workers on the Telethon client loop. The workers consume a shared iterator and keep a slot through request retries and FloodWait. The CLI keeps ordered and dependent modes on the sequential path. When changing scheduling, test cancellation and failure with pending files, and check that downloads with matching filenames retain distinct destinations.

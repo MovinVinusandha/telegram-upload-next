@@ -21,6 +21,8 @@ telegram-download
 
 Replace `report.pdf` with a local file. Uploads and downloads use Saved Messages by default. Downloads save documents to the current directory. Use `telegram-download --history` to reach older documents.
 
+Use `telegram-upload --concurrent 2 '*.mp4'` or `telegram-download --concurrent 3` to transfer independent files together. The default is one file at a time. Higher positive values are capped at three with a warning. Files can finish out of input order.
+
 Both transfer commands show live progress in a terminal and write file results and a batch summary to stderr. See the [transfer output examples](https://github.com/MovinVinusandha/telegram-upload-next/blob/main/docs/user-guide.md#transfer-progress-and-results).
 
 ## Documentation

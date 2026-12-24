@@ -10,6 +10,8 @@ This project is an independently maintained fork of [Nekmo/telegram-upload](http
 
 #### Added
 
+- Added `--concurrent` for independent uploads and downloads, defaulting to one and capped at three.
+
 - Added live upload and download metrics, per-file outcomes, and batch summaries on stderr. Redirected output uses plain log lines.
 
 #### Fixed
