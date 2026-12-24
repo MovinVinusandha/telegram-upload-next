@@ -27,14 +27,16 @@ jobs:
         with:
           name: python-distributions
           path: dist
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: "0.13.7"
-      - name: Publish checked distributions to TestPyPI
-        working-directory: dist
+      - name: Verify and stage distributions
         run: |
-          sha256sum -c SHA256SUMS.txt
-          uv --no-config publish --trusted-publishing always \
-            --publish-url https://test.pypi.org/legacy/ \
-            --check-url https://test.pypi.org/simple/ \
-            telegram_upload_next-*.whl telegram_upload_next-*.tar.gz
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+          mkdir testpypi-dist
+          cp dist/telegram_upload_next-*.whl dist/telegram_upload_next-*.tar.gz testpypi-dist/
+      - name: Publish checked distributions to TestPyPI
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          packages-dir: testpypi-dist/
+          verify-metadata: true
+          verbose: true
+          attestations: false
