@@ -6,6 +6,7 @@ import shutil
 import sys
 import time
 from collections import Counter
+from contextvars import ContextVar
 
 import click
 from prompt_toolkit.utils import get_cwidth
@@ -86,6 +87,8 @@ class TransferProgress:
         self.batch.write(self.line("Waiting for album confirmation", time.monotonic()))
 
     def finish(self, state):
+        if self.finished:
+            return
         self.finished = True
         self.batch.active.remove(self)
         self.batch.counts[state] += 1
@@ -94,6 +97,7 @@ class TransferProgress:
                 self.current = self.size
             self.batch.bytes += self.current
         self.batch.write(self.line(state, time.monotonic()))
+        self.batch.status()
 
 
 class TransferDisplay:
@@ -107,6 +111,8 @@ class TransferDisplay:
         self.total = None
         self.index = 0
         self.live_width = 0
+        self.concurrency = 1
+        self.current_transfer = ContextVar("current_transfer", default=None)
 
     def __enter__(self):
         return self
@@ -118,6 +124,8 @@ class TransferDisplay:
             self.start(exc.path, None, announce=False).finish("Failed")
         for item in self.active[:]:
             item.finish(state)
+        if cancelled and self.concurrency > 1 and self.total is not None:
+            self.counts["Cancelled"] += max(0, self.total - sum(self.counts.values()))
         counts = ", ".join(
             f"{self.counts[outcome]} {label}"
             for outcome, label in (
@@ -159,9 +167,24 @@ class TransferDisplay:
         item = TransferProgress(self, name, size, self.index)
         self.active.append(item)
         if announce:
+            if self.concurrency > 1:
+                self.current_transfer.set(item)
             self.write(item.line("Starting", time.monotonic()))
+            self.status()
         return item
+
+    def status(self):
+        if self.concurrency == 1 or self.total is None:
+            return
+        processed = sum(self.counts.values())
+        self.write(
+            f"Concurrency {self.concurrency} | {len(self.active)} active | "
+            f"{max(0, self.total - self.index)} waiting | {self.counts['Completed']} completed | "
+            f"{self.counts['Failed']} failed | {processed}/{self.total} processed"
+        )
 
     def retry(self, attempt, retries, delay, flood_wait):
         reason = "Waiting for Telegram rate limit" if flood_wait else "Retrying after connection failure"
-        self.write(f"{reason}. Retry {attempt}/{retries} in {delay:g}s.")
+        item = self.current_transfer.get()
+        name = f" for {item.name}" if item and not item.finished else ""
+        self.write(f"{reason}{name}. Retry {attempt}/{retries} in {delay:g}s.")

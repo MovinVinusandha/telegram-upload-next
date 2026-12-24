@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import os
+from contextlib import contextmanager
 from typing import Iterable, Optional
 
 import click
@@ -9,6 +10,7 @@ from telethon.crypto import AES
 from telethon.tl import types, functions, TLRequest
 from telethon.utils import pack_bot_file_id
 
+from telegram_upload.transfer.concurrent import run_transfers
 from telegram_upload.transfer.progress import get_progress_bar
 from telegram_upload.client.transfer_client import TransferClient
 from telegram_upload.exceptions import TelegramUploadDataLoss, MissingFileError
@@ -73,15 +75,15 @@ class TelegramUploadClient(TransferClient):
             for (file, _, _), message in zip(prepared, messages):
                 self._complete_upload(file, message, delete_on_success, print_file_id, forward, confirmed_parts)
 
-    def _send_file_message(self, entity, file, thumb, progress):
+    async def _send_file_message_async(self, entity, file, thumb, progress):
         attributes = file.file_attributes
         force_document = file.force_file or (not attributes and get_file_mime(file.path) == 'video')
-        message = async_to_sync(invoke_async(
+        message = await invoke_async(
             self.send_file, entity, file, thumb=thumb,
             file_size=file.file_size if isinstance(file, File) else None,
             caption=file.file_caption, force_document=force_document,
             progress_callback=progress, attributes=attributes,
-        ))
+        )
         if message is None:
             raise TelegramUploadDataLoss('Telegram did not confirm delivery of the file.')
         if hasattr(message.media, 'document') and file.file_size != message.media.document.size:
@@ -129,21 +131,26 @@ class TelegramUploadClient(TransferClient):
         try:
             if send_as_media:
                 return async_to_sync(self._send_media(entity, file, thumb, file.file_caption, progress))
-            return self._send_file_message(entity, file, thumb, progress)
+            return async_to_sync(self._send_file_message_async(entity, file, thumb, progress))
         finally:
             if bar is not None:
                 bar.render_finish()
 
-    def _prepare_file(self, entity, file, send_as_media, progress=None):
+    @contextmanager
+    def _file_thumbnail(self, file):
         thumb = None
         try:
             thumb = file.get_thumbnail()
-            kwargs = {"progress": progress} if progress is not None else {}
-            message = self.send_one_file(entity, file, send_as_media, thumb=thumb, **kwargs)
+            yield thumb
         finally:
             file.close()
             if thumb and not file.is_custom_thumbnail and os.path.lexists(thumb):
                 os.remove(thumb)
+
+    def _prepare_file(self, entity, file, send_as_media, progress=None):
+        with self._file_thumbnail(file) as thumb:
+            kwargs = {"progress": progress} if progress is not None else {}
+            message = self.send_one_file(entity, file, send_as_media, thumb=thumb, **kwargs)
         if message is None:
             click.echo('Failed to upload file "{}"'.format(file.file_name), err=True)
         return message
@@ -185,6 +192,37 @@ class TelegramUploadClient(TransferClient):
                 self._complete_upload(file, message, delete_on_success, print_file_id, forward, confirmed_parts)
             messages.append(message)
         if not has_files:
+            raise MissingFileError('Files do not exist.')
+        return messages
+
+    def send_files_concurrently(self, entity, files, concurrent, print_file_id=False):
+        """Send independent files, returning confirmed messages in completion order."""
+        messages = []
+
+        async def send(file):
+            progress = None
+            try:
+                progress = self._start_upload_progress(file)
+                with self._file_thumbnail(file) as thumb:
+                    message = await self._send_file_message_async(entity, file, thumb, progress)
+                messages.append(message)
+                if progress:
+                    progress.finish("Completed")
+                self._complete_upload(file, message, False, print_file_id, (), {})
+            except asyncio.CancelledError:
+                if progress:
+                    progress.finish("Cancelled")
+                raise
+            except Exception:
+                if progress and not progress.finished:
+                    progress.finish("Failed")
+                raise
+            finally:
+                if not file.closed:
+                    file.close()
+
+        async_to_sync(run_transfers(files, send, concurrent))
+        if not messages:
             raise MissingFileError('Files do not exist.')
         return messages
 
