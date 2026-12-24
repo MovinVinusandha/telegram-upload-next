@@ -113,3 +113,8 @@ Approve the protected deployments in GitHub. The workflow checks the tag against
 ### Recover an interrupted release
 
 Keep the original workflow artifacts. Fix the failed environment approval or publisher configuration and use **Re-run failed jobs** or `gh run rerun RUN_ID --failed`. The index check skips previously uploaded files only when they match the original bytes. If the registry has different files for that version, or the verified artifacts are gone and cannot be reproduced byte-for-byte, prepare a new version and tag. Keep the existing tag and published files intact.
+
+
+## Transfer reporting
+
+The CLI owns `TransferDisplay` and passes its per-file callback to the clients. Callbacks receive absolute byte counts. Uploads report the sum of acknowledged chunks because requests can finish out of order. The clients report completion after delivery confirmation or after the download is published. Keep request retries independent of the renderer and mock Telegram calls in progress tests.
