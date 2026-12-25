@@ -6,7 +6,7 @@ Movin Vinusandha maintains this independent fork of telegram-upload. Install the
 
 ## Before installing
 
-- Check the Python requirements for your chosen release. If you are working from source, see the [project metadata](https://github.com/MovinVinusandha/telegram-upload-next/blob/main/pyproject.toml) and [CI matrix](https://github.com/MovinVinusandha/telegram-upload-next/blob/main/.github/workflows/test.yml).
+- Beta 3 supports CPython 3.8 through 3.15. If you are working from source, see the [project metadata](https://github.com/MovinVinusandha/telegram-upload-next/blob/main/pyproject.toml) and [CI matrix](https://github.com/MovinVinusandha/telegram-upload-next/blob/main/.github/workflows/test.yml).
 - Have a Telegram account and access to its login code. The commands sign in as your account.
 - Install FFmpeg if you want generated video thumbnails or embedded audio cover art. Run `ffmpeg -version` to check whether it is on your PATH.
 
@@ -42,7 +42,9 @@ uv tool install --prerelease allow telegram-upload-next
 pipx install --pip-args=--pre telegram-upload-next
 ```
 
-To install a specific beta, use its Python package version in the requirement, such as `telegram-upload-next==1.0.0b1`.
+To install a specific beta, use its Python package version in the requirement, such as `telegram-upload-next==1.0.0b3`.
+
+To upgrade an existing pip install to Beta 3, run `python -m pip install --upgrade 'telegram-upload-next==1.0.0b3'` in its environment.
 
 ### Release wheel
 
@@ -50,7 +52,7 @@ Download the wheel and `SHA256SUMS.txt` from the same release. On a system with 
 
 ```sh
 sha256sum --ignore-missing -c SHA256SUMS.txt
-python -m pip install ./telegram_upload_next-1.0.0b1-py3-none-any.whl
+python -m pip install ./telegram_upload_next-1.0.0b3-py3-none-any.whl
 ```
 
 Substitute the filename of the wheel you downloaded. You can also pass the wheel path to `uv tool install` or `pipx install`.
@@ -107,6 +109,14 @@ The final summary counts successful, failed, skipped, and cancelled files. It re
 Press Ctrl+C to stop. Completed files are preserved. Active transfers and album items that still need confirmation count as cancelled. Concurrent transfers also count known queued files as cancelled. A sequential operation that stops early can report files left unprocessed.
 
 Redirected stderr and dumb terminals receive plain start, retry, and result lines with a summary. Capture those messages with `telegram-download --concurrent 3 2>transfer.log`. Set `NO_COLOR=1` to turn off styling colours while keeping the live dashboard on a supported terminal. Click's `--help` remains plain when redirected.
+
+This stderr excerpt was captured from the transfer display with a simulated interruption and a disposable filename.
+
+```text
+Cancellation requested.
+[1/1] Cancelled 'sample.pdf' | 0.0B/1.0KiB (0.0%) | 0.0B/s | ETA ?
+Transfer summary: 1 file | 0 successful, 0 failed, 0 skipped, 1 cancelled | 0.0B transferred | 0.0s | interrupted | 0.0B/s average | Cancelled
+```
 
 ## Upload
 
@@ -296,7 +306,7 @@ docker run --rm -it -u "$(id -u):$(id -g)" \
   telegram-upload-next upload '*.mkv'
 ```
 
-Use `download` in place of `upload` to save files to the mounted directory. Keep the `/config` mount to reuse your login across container runs. Quote wildcard patterns so the tool expands them inside the container. For an interactive download from Saved Messages, for example:
+Use `download` in place of `upload` to save files to the mounted directory. Both subcommands accept `--concurrent` with the same limits as a host installation. The image also exposes `message`; run `docker run --rm telegram-upload-next message --help` for its options. Keep the `/config` mount to reuse your login across container runs. Quote wildcard patterns so the tool expands them inside the container. For an interactive download from Saved Messages, for example:
 
 ```sh
 docker run --rm -it -u "$(id -u):$(id -g)" \

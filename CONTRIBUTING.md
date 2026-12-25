@@ -57,12 +57,12 @@ Use the paths above for new imports. The previous module paths remain available 
 
 ## Prepare and publish a release
 
-Set the PEP 440 package version in `pyproject.toml`, update `uv.lock` with `uv lock`, and add a dated entry under Independent Release History. For this release, the package version is `1.0.0b2`, the Git tag and GitHub release are `v1.0.0-beta.2`, and the container tag is `1.0.0-beta.2`. For future versions, use `X.Y.Z` or `X.Y.ZaN`, `X.Y.ZbN`, or `X.Y.ZrcN` in Python metadata and `vX.Y.Z` or `vX.Y.Z-alpha.N`, `vX.Y.Z-beta.N`, or `vX.Y.Z-rc.N` for Git tags.
+Set the PEP 440 package version in `pyproject.toml`, update `uv.lock` with `uv lock`, and add a dated entry under Independent Release History. For this release, the package version is `1.0.0b3`, the Git tag and GitHub release are `v1.0.0-beta.3`, and the container tag is `1.0.0-beta.3`. For future versions, use `X.Y.Z` or `X.Y.ZaN`, `X.Y.ZbN`, or `X.Y.ZrcN` in Python metadata and `vX.Y.Z` or `vX.Y.Z-alpha.N`, `vX.Y.Z-beta.N`, or `vX.Y.Z-rc.N` for Git tags.
 
 Build verification installs both distributions into separate clean environments and writes `SHA256SUMS.txt` beside them. Run the credential-free checks locally from the repository root.
 
 ```sh
-uv run --no-project --python 3.14 python .github/scripts/check-release.py tag v1.0.0-beta.2
+uv run --no-project --python 3.14 python .github/scripts/check-release.py tag v1.0.0-beta.3
 scratch=$(mktemp -d)
 bash .github/scripts/build-release.sh "$scratch/dist"
 (cd "$scratch/dist" && sha256sum -c SHA256SUMS.txt)
@@ -102,7 +102,7 @@ uv export --locked --no-dev --no-emit-project --output-file "$scratch/runtime.tx
 uv --no-config pip install --python "$scratch/venv/bin/python" \
   --default-index https://pypi.org/simple/ --require-hashes -r "$scratch/runtime.txt"
 uv --no-config pip install --python "$scratch/venv/bin/python" \
-  --no-deps --default-index https://test.pypi.org/simple/ 'telegram-upload-next==1.0.0b2'
+  --no-deps --default-index https://test.pypi.org/simple/ 'telegram-upload-next==1.0.0b3'
 uv pip check --python "$scratch/venv/bin/python"
 (cd "$scratch" && venv/bin/telegram-upload --help && venv/bin/telegram-download --help && venv/bin/telegram-message --help)
 ```
@@ -112,13 +112,13 @@ Once TestPyPI verification and [the live Telegram checklist](https://github.com/
 ```sh
 git switch main
 git pull --ff-only origin main
-git tag -a v1.0.0-beta.2 -m 'Release 1.0.0-beta.2'
-git push origin refs/tags/v1.0.0-beta.2
+git tag -a v1.0.0-beta.3 -m 'Release 1.0.0-beta.3'
+git push origin refs/tags/v1.0.0-beta.3
 gh run list --workflow release.yml --limit 1
 gh run watch RELEASE_RUN_ID --exit-status
 ```
 
-Approve the protected deployments in GitHub. The workflow checks the tag against the package version and main ancestry, then reuses CI. It verifies the Python distributions and Linux AMD64 image before publishing. The GitHub release takes its notes from the changelog and attaches the same wheel, source distribution, and checksums used by the publishing run. GHCR receives a version tag.
+Approve the protected deployments in GitHub. The workflow checks the tag against the package version and main ancestry, then reuses CI. It verifies the Python distributions and Linux AMD64 image before publishing. The GitHub release takes its notes from the changelog and attaches the same wheel, source distribution, and checksums used by the publishing run. GitHub marks beta releases as pre-releases and leaves the latest release designation unchanged. GHCR receives only the version tag, such as `1.0.0-beta.3`.
 
 ### Recover an interrupted release
 

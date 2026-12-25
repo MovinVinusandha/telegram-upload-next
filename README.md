@@ -6,7 +6,7 @@ Movin Vinusandha maintains this independent fork of telegram-upload. Install the
 
 ## Quick start
 
-With a supported Python version, install the package in a virtual environment or use `uv tool install --prerelease allow telegram-upload-next`.
+With CPython 3.8 through 3.15, install the package in a virtual environment or use `uv tool install --prerelease allow telegram-upload-next`.
 
 ```sh
 python -m pip install --pre telegram-upload-next
@@ -23,7 +23,7 @@ Replace `report.pdf` with a local file. Uploads and downloads use Saved Messages
 
 Use `telegram-upload --concurrent 2 '*.mp4'` or `telegram-download --concurrent 3` to transfer independent files together. The default is one file at a time. Higher positive values are capped at three with a warning. Files can finish out of input order.
 
-Both transfer commands use Rich for per-file progress, retry and FloodWait status, and a batch summary on stderr. Redirected stderr uses plain text. See the [transfer output guide](https://github.com/MovinVinusandha/telegram-upload-next/blob/main/docs/user-guide.md#transfer-progress-and-results).
+Both transfer commands use Rich for per-file progress, retry and FloodWait status, and a batch summary on stderr. Press Ctrl+C to cancel active transfers and keep completed files. Redirected stderr uses plain text. See the [transfer output guide](https://github.com/MovinVinusandha/telegram-upload-next/blob/main/docs/user-guide.md#transfer-progress-and-results).
 
 ## Documentation
 
