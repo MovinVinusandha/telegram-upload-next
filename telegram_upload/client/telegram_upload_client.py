@@ -10,17 +10,16 @@ from telethon.crypto import AES
 from telethon.tl import types, functions, TLRequest
 from telethon.utils import pack_bot_file_id
 
-from telegram_upload.cli.transfer_display import failure_reason
-from telegram_upload.terminal import write
-from telegram_upload.transfer.concurrent import run_transfers
+from telegram_upload.terminal import redact, write
+from telegram_upload.transfer.concurrent import cancel_and_report, run_transfers
 from telegram_upload.transfer.progress import get_progress_bar
 from telegram_upload.client.transfer_client import TransferClient
-from telegram_upload.exceptions import TelegramUploadDataLoss, MissingFileError
+from telegram_upload.exceptions import TelegramUploadDataLoss, MissingFileError, failure_reason, preserve_failure
 from telegram_upload.media.processing import get_file_mime
 from telegram_upload.transfer.upload import File, SplitFile
 from telegram_upload.utils import grouper, async_to_sync, get_environment_integer, invoke_async
 
-PARALLEL_UPLOAD_BLOCKS = get_environment_integer('TELEGRAM_UPLOAD_PARALLEL_UPLOAD_BLOCKS', 4)
+PARALLEL_UPLOAD_BLOCKS = 4
 ALBUM_FILES = 10
 
 
@@ -28,6 +27,9 @@ class TelegramUploadClient(TransferClient):
     parallel_upload_blocks = PARALLEL_UPLOAD_BLOCKS
 
     def __init__(self, *args, **kwargs):
+        self.parallel_upload_blocks = get_environment_integer(
+            "TELEGRAM_UPLOAD_PARALLEL_UPLOAD_BLOCKS", self.parallel_upload_blocks, minimum=1
+        )
         self.upload_semaphore = asyncio.Semaphore(self.parallel_upload_blocks)
         super().__init__(*args, **kwargs)
 
@@ -79,7 +81,9 @@ class TelegramUploadClient(TransferClient):
 
     async def _send_file_message_async(self, entity, file, thumb, progress):
         attributes = file.file_attributes
-        force_document = file.force_file or (not attributes and get_file_mime(file.path) == 'video')
+        force_document = file.force_file or (
+            get_file_mime(file.path) == 'video' and (not attributes or not file.source_at_path())
+        )
         message = await invoke_async(
             self.send_file, entity, file, thumb=thumb,
             file_size=file.file_size if isinstance(file, File) else None,
@@ -141,15 +145,19 @@ class TelegramUploadClient(TransferClient):
     @contextmanager
     def _file_thumbnail(self, file):
         thumb = None
-        try:
+
+        def remove_thumbnail():
+            if thumb and not file.is_custom_thumbnail:
+                try:
+                    os.remove(thumb)
+                except FileNotFoundError:
+                    pass
+
+        with preserve_failure(remove_thumbnail), preserve_failure(file.close):
             display = self.transfer_display
             with display.pause_live_rows() if display else nullcontext():
                 thumb = file.get_thumbnail()
             yield thumb
-        finally:
-            file.close()
-            if thumb and not file.is_custom_thumbnail and os.path.lexists(thumb):
-                os.remove(thumb)
 
     def _prepare_file(self, entity, file, send_as_media, progress=None):
         with self._file_thumbnail(file) as thumb:
@@ -161,7 +169,7 @@ class TelegramUploadClient(TransferClient):
 
     def _complete_upload(self, file, message, delete_on_success, print_file_id, forward, confirmed_parts):
         if print_file_id:
-            click.echo('Uploaded successfully "{}" (file_id {})'.format(file.file_name,
+            click.echo('Uploaded successfully "{}" (file_id {})'.format(redact(file.file_name),
                                                                         pack_bot_file_id(message.media)))
         if forward:
             self.forward_to(message, forward)
@@ -178,8 +186,17 @@ class TelegramUploadClient(TransferClient):
 
         display = self.transfer_display
         with display.pause_live_rows() if display else nullcontext():
-            write('Deleting "{}"'.format(file.path))
-        os.remove(file.path)
+            if not file.source_at_path():
+                write(f"Warning: Skipping deletion because the original file moved from {file.path!r}.",
+                      err=True, style="warning")
+                return
+            try:
+                os.remove(file.path)
+            except (FileNotFoundError, NotADirectoryError):
+                write(f"Warning: Skipping deletion because the original file moved from {file.path!r}.",
+                      err=True, style="warning")
+            else:
+                write('Deleted "{}"'.format(file.path), err=True)
 
     def send_files(self, entity, files: Iterable[File], delete_on_success=False, print_file_id=False,
                    forward=(), send_as_media: bool = False):
@@ -208,17 +225,23 @@ class TelegramUploadClient(TransferClient):
 
         async def send(file):
             progress = None
+
+            def close_file():
+                if not file.closed:
+                    file.close()
+
             try:
-                progress = self._start_upload_progress(file)
-                with self._file_thumbnail(file) as thumb:
-                    message = await self._send_file_message_async(entity, file, thumb, progress)
-                messages.append(message)
-                if progress:
-                    progress.finish("Completed")
-                if print_file_id:
-                    display = self.transfer_display
-                    with display.pause_live_rows() if display else nullcontext():
-                        self._complete_upload(file, message, False, print_file_id, (), {})
+                with preserve_failure(close_file):
+                    progress = self._start_upload_progress(file)
+                    with self._file_thumbnail(file) as thumb:
+                        message = await self._send_file_message_async(entity, file, thumb, progress)
+                        messages.append(message)
+                        if progress:
+                            progress.finish("Completed")
+                    if print_file_id:
+                        display = self.transfer_display
+                        with display.pause_live_rows() if display else nullcontext():
+                            self._complete_upload(file, message, False, print_file_id, (), {})
             except asyncio.CancelledError:
                 if progress:
                     progress.finish("Cancelled")
@@ -226,10 +249,11 @@ class TelegramUploadClient(TransferClient):
             except Exception as error:
                 if progress and not progress.finished:
                     progress.finish("Failed", failure_reason(error))
+                elif progress:
+                    self.transfer_display.write(
+                        f"Post-upload operation failed for {progress.name}. {failure_reason(error)}", style="error"
+                    )
                 raise
-            finally:
-                if not file.closed:
-                    file.close()
 
         async_to_sync(run_transfers(files, send, concurrent))
         if not messages:
@@ -424,13 +448,13 @@ class TelegramUploadClient(TransferClient):
                     task.add_done_callback(lambda _: semaphore.release())
                     pending.add(task)
                     if len(pending) >= self.parallel_upload_blocks:
-                        done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+                        done, remaining = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
                         await asyncio.gather(*done)
+                        pending = remaining
                 await asyncio.gather(*pending)
-            finally:
-                for task in pending:
-                    task.cancel()
-                await asyncio.gather(*pending, return_exceptions=True)
+            except BaseException as error:
+                await cancel_and_report(pending, error)
+                raise
         if is_big:
             return types.InputFileBig(file_id, part_count, file_name)
         else:

@@ -96,7 +96,7 @@ The default chat is **Saved Messages** (`me`). Later runs reuse your login sessi
 
 On a terminal, both transfer commands open a compact Rich header with the version, direction, selected chat, and effective concurrency. The header includes the file count and total size when available. Uploads using `--print-file-id` omit the header and continue writing file IDs to stdout.
 
-The dashboard shows one row per active file with its batch position, such as `[2/3]`, and a progress bar, percentage, bytes transferred, size, speed, and estimated time remaining. The batch line shows progress in bytes, aggregate speed, and elapsed time. A second line counts active, waiting, completed, failed, and cancelled files. Narrow terminals shorten filenames and reduce the metrics shown.
+The dashboard shows one row per active file with its batch position, such as `[2/3]`, and a progress bar, percentage, bytes transferred, size, speed, and estimated time remaining. The batch line shows progress in bytes, aggregate speed, and elapsed time. A second line counts active, waiting, completed, failed, and cancelled files. Narrow terminals shorten filenames and reduce the metrics shown. Live speed uses recent transfer bytes and drops to zero after two seconds without new bytes.
 
 Files start in **Preparing** and move to **Uploading** or **Downloading** as progress arrives. When Telegram asks the client to wait, **FloodWait** shows the remaining delay. **Retrying** shows a connection retry. Retry warnings include the attempt number. Restarted transfers use the latest byte count, so an earlier attempt does not inflate progress.
 
@@ -113,6 +113,10 @@ Redirected stderr and dumb terminals receive plain start, retry, and result line
 ```text
 telegram-upload [OPTIONS] [FILES]...
 ```
+
+An explicitly requested file or glob with no matches stops the batch before sign-in. Upload checks the
+destination for chat restrictions Telegram reports before sending file data. Telegram can still reject the final
+send if its rules depend on the media or permissions change during the transfer.
 
 For filenames with spaces, quote each path. Supply files directly or use interactive mode to pick them. The examples use `mychannel`, `first_chat`, and `second_chat` as placeholders for chats you can access.
 
@@ -159,6 +163,11 @@ telegram-upload --no-thumbnail video.mp4
 ### Check upload results
 
 Use `telegram-upload --print-file-id report.pdf` to print the uploaded file ID. Use `telegram-upload --delete-on-success report.pdf` only when you want the local source removed after upload.
+
+On systems that allow moving an open file, an active upload continues reading from that open file.
+If the original path no longer points to the uploaded file, deletion is skipped. A source that moved
+before it was opened must be supplied at its new path. Keep the source path available throughout a
+split upload because later parts open it separately.
 
 ## Download
 
@@ -217,6 +226,7 @@ Run `telegram-upload -i` to select files in the current directory and choose a d
 
 | Shared option | What it does |
 | --- | --- |
+| `--debug` | Show exception types and stack locations on stderr. Also available for `telegram-message`. |
 | `-i, --interactive` | Open the terminal picker. Upload lets you choose local files and a destination. Download lets you choose a chat and documents. |
 | `--config PATH` | Read credentials and an optional session path from an existing JSON file. |
 | `-p, --proxy URL` | Use the specified proxy for the Telegram connection. |
@@ -316,6 +326,42 @@ ffmpeg -i input.mov -c:v libx264 -pix_fmt yuv420p -c:a aac -movflags +faststart 
 ```
 
 If a source checkout stops working after its dependencies change, run `uv sync --locked` from the repository root. Include your OS, Python version, package version, and the error message when reporting a problem. Remove API credentials and session details from any logs you share. [Issue tracker](https://github.com/MovinVinusandha/telegram-upload-next/issues)
+
+### Diagnostics and exit codes
+
+Transfer status, warnings, errors, and optional diagnostics go to stderr. Redirected output uses plain lines.
+Use `--debug` to include exception types and stack locations, including chained causes. The diagnostic
+stack omits exception arguments, request payloads, source lines, and local variables. The CLI keeps
+raw Telethon transport logs out of terminal output and masks recognized credentials in error messages
+and transfer labels. Review filenames and other identifying information before sharing logs.
+For first-time sign-in, use a terminal that can hide verification codes and passwords.
+
+For example, a malformed configuration produces:
+
+```text
+Error: Upload failed. Invalid config file. Check that it contains valid UTF-8 JSON.
+```
+
+If Telegram rejects your API credentials, correct `api_id` and `api_hash` in the selected configuration file and
+retry. The command exits and leaves the configuration file available for editing. If Telegram denies access to a
+chat, verify the identifier, membership, and permissions. For missing files or permission errors, check the local path
+and the permissions of the account running the command. For connection failures, check your network and proxy.
+
+| Code | Outcome |
+| --- | --- |
+| 0 | Command completed. An empty download scan or a batch with skipped inputs and successful transfers can still succeed. |
+| 1 | Authentication, access, configuration, connection, or other operational failure, or an interrupted command. |
+| 2 | Invalid command-line usage. |
+| 3 | Invalid upload file, such as a file exceeding the size limit. |
+| 28 | Insufficient disk space, including a filesystem write reporting no space. |
+| 29 | Transfer data loss or missing confirmation, including a download that returns no file. |
+| 30 | Invalid proxy configuration. |
+| 31 | Invalid environment option. |
+
+A download batch can finish other files before returning 29 for an unconfirmed download. Completed files
+remain available. In a concurrent batch, an exception stops pending work and may cancel active peers. Check
+the summary before rerunning the whole batch. The first error determines the exit status. Additional worker
+and cleanup failures appear as warnings after the transfer display closes. A rate-limit failure includes the wait Telegram requested.
 
 ## More documentation
 

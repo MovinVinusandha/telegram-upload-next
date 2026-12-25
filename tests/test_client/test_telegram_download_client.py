@@ -43,7 +43,8 @@ class TestTelegramDownloadClient(unittest.TestCase):
         m = Mock()
         m.document.attributes = [DocumentAttributeFilename('download.png')]
         m.size = 0
-        self.client.download_files('foo', [m])
+        with self.assertRaises(TelegramUploadDataLoss):
+            self.client.download_files('foo', [m])
 
     def test_delete_joined_parts_only_after_output_is_published(self):
         directory = TemporaryDirectory()

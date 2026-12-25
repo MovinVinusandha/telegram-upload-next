@@ -26,6 +26,7 @@ def test_sends_plain_text_in_order_to_saved_messages(client_factory):
         call.start(),
         call.send_message("me", "<b>Literal</b>", parse_mode=None),
         call.send_message("me", "Second\nline", parse_mode=None),
+        call.disconnect(),
     ]
 
 
@@ -66,6 +67,7 @@ def test_resolves_destination_and_forwards_confirmed_message(client_factory, tar
         call.send_message(destination, "Hello!", parse_mode=mode),
         call.forward_messages("@example", sent),
         call.forward_messages(-123, sent),
+        call.disconnect(),
     ]
 
 

@@ -15,8 +15,16 @@ This project is an independently maintained fork of [Nekmo/telegram-upload](http
 - Added a Rich terminal dashboard for uploads and downloads with a batch header, per-file metrics, retry and FloodWait countdowns, and final outcomes. Redirected stderr uses plain log lines.
 - Styled interactive help and terminal messages and hid API hashes and verification codes during entry.
 
+- Added `--debug` to show exception types and stack locations on stderr.
+
 #### Fixed
 
+- Check for missing upload inputs and known destination restrictions before transferring file data.
+- Show live transfer speed from recent bytes and zero speed when transfers stall.
+- Report actionable Telegram, network, configuration, and filesystem errors while masking recognized credentials in diagnostics and transfer labels.
+- Preserve the initiating transfer error during shutdown and report additional worker and cleanup failures.
+- Return status 29 for unconfirmed downloads and 28 for filesystem out-of-space errors. Report concurrent batches interrupted by a transfer failure as failed or partially successful.
+- Exit with guidance when Telegram rejects API credentials so the configuration can be corrected explicitly.
 - Count upload bytes as chunks are acknowledged and report album completion after Telegram confirms delivery.
 
 ### [1.0.0-beta.2] - 2026-12-23

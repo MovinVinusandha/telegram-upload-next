@@ -2,6 +2,8 @@
 
 import asyncio
 
+from telegram_upload.exceptions import report_secondary_failure
+
 MAX_CONCURRENT = 3
 
 
@@ -11,8 +13,17 @@ def transfer_limit(requested):
     return min(requested, MAX_CONCURRENT)
 
 
+async def cancel_and_report(tasks, primary):
+    for task in tasks:
+        task.cancel()
+    results = await asyncio.gather(*tasks, return_exceptions=True)
+    for result in results:
+        if isinstance(result, Exception) and result is not primary:
+            report_secondary_failure(result)
+
+
 async def run_transfers(files, transfer, concurrent):
-    source = (file for file in files)
+    source = iter(files)
 
     stopped = False
 
@@ -29,10 +40,19 @@ async def run_transfers(files, transfer, concurrent):
             raise
 
     tasks = [asyncio.create_task(worker()) for _ in range(transfer_limit(concurrent))]
+    primary = None
     try:
         await asyncio.gather(*tasks)
+    except BaseException as error:
+        primary = error
+        raise
     finally:
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
-        source.close()
+        await cancel_and_report(tasks, primary)
+        close = getattr(source, "close", None)
+        if close is not None:
+            try:
+                close()
+            except Exception as error:
+                if primary is None:
+                    raise
+                report_secondary_failure(error)

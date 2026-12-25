@@ -13,7 +13,7 @@ from telegram_upload.config import SESSION_FILE
 from telegram_upload.exceptions import TelegramProxyError, TelegramUploadError
 
 
-CONFIG_DATA = {'api_hash': '', 'api_id': ''}
+CONFIG_DATA = {'api_hash': 'fake-hash', 'api_id': 123}
 
 
 class TestPhoneMatch(unittest.TestCase):
@@ -65,7 +65,8 @@ class TestTelegramManagerClient(unittest.TestCase):
         TelegramManagerClient(config_file, proxy=proxy)
         mock_init.assert_called_once_with(
             SESSION_FILE, CONFIG_DATA["api_id"], CONFIG_DATA["api_hash"], proxy=("proxy.my.site", 443, "secret"),
-            connection=ConnectionTcpMTProxyRandomizedIntermediate
+            connection=ConnectionTcpMTProxyRandomizedIntermediate,
+            base_logger=mock_init.call_args.kwargs["base_logger"],
         )
 
     @patch('builtins.open', mock_open(read_data=json.dumps(CONFIG_DATA)))

@@ -17,3 +17,5 @@ Use ``--interactive`` without ``--to`` to choose a chat. Repeat ``--forward`` fo
 
 The command stops with an error if a send or forward fails. Messages already sent or forwarded stay in their chats.
 If you send text to a chat you use as a download queue, use ``telegram-download --history`` to scan past it.
+
+Use ``--debug`` to include exception types and stack locations on stderr when a command fails.
