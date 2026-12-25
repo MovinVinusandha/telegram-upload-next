@@ -229,6 +229,26 @@ class TestTelegramUploadClient(IsolatedAsyncioTestCase):
             )
             mock_remove.assert_called_once_with(self.upload_file_path)
 
+    def test_upload_confirms_open_source_after_rename_and_keeps_replacement(self):
+        original = Path(self.upload_file_path)
+        moved = original.with_name("moved.txt")
+        contents = original.read_bytes()
+        file = File(Mock(max_caption_length=200), str(original), thumbnail=False)
+        message = self.client.send_file.return_value
+
+        def send(entity, stream, *, file_size, **kwargs):
+            self.assertEqual(stream.read(4), contents[:4])
+            original.rename(moved)
+            original.write_bytes(b"replacement at the old path")
+            self.assertEqual(file_size, len(contents))
+            self.assertEqual(stream.read(), contents[4:])
+            return message
+
+        self.client.send_file.side_effect = send
+        self.assertEqual(self.client.send_files("me", [file], delete_on_success=True), [message])
+        self.assertEqual(moved.read_bytes(), contents)
+        self.assertEqual(original.read_bytes(), b"replacement at the old path")
+
     def test_session_errors_stop_upload_with_login_guidance(self):
         for error, reason in ((SessionRevokedError, 'revoked'), (AuthKeyUnregisteredError, 'unregistered')):
             with self.subTest(error=error.__name__):

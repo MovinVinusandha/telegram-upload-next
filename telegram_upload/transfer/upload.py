@@ -136,6 +136,7 @@ class File(FileIO):
     def __init__(self, client: 'TelegramManagerClient', path: str, force_file: Union[bool, None] = None,
                  thumbnail: Union[str, bool, None] = None, caption: Union[str, None] = None):
         super().__init__(path)
+        self._source_stat = os.fstat(self.fileno())
         self.client = client
         self.path = path
         self.force_file = self.force_file if force_file is None else force_file
@@ -148,7 +149,13 @@ class File(FileIO):
 
     @property
     def file_size(self):
-        return os.path.getsize(self.path)
+        return self._source_stat.st_size
+
+    def source_at_path(self):
+        try:
+            return os.path.samestat(self._source_stat, os.stat(self.path))
+        except (FileNotFoundError, NotADirectoryError):
+            return False
 
     @property
     def short_name(self):
@@ -173,9 +180,12 @@ class File(FileIO):
 
     def get_thumbnail(self):
         thumb = None
-        if self._thumbnail is None and not self.force_file:
+        if self._thumbnail is None and not self.force_file and self.source_at_path():
             try:
                 thumb = get_file_thumb(self.path)
+            except (FileNotFoundError, NotADirectoryError):
+                if self.source_at_path():
+                    raise
             except ThumbError as e:
                 write(f'Warning: Skipping thumbnail for {self.path!r}. {e}', err=True, style="warning")
         elif self.is_custom_thumbnail:
@@ -188,10 +198,13 @@ class File(FileIO):
 
     @property
     def file_attributes(self):
-        if self.force_file:
-            return [DocumentAttributeFilename(self.file_name)]
-        else:
-            return get_file_attributes(self.path)
+        if not self.force_file and self.source_at_path():
+            try:
+                return get_file_attributes(self.path)
+            except (FileNotFoundError, NotADirectoryError):
+                if self.source_at_path():
+                    raise
+        return [DocumentAttributeFilename(self.file_name)]
 
 
 class SplitFile(File, FileIO):

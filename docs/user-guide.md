@@ -164,6 +164,11 @@ telegram-upload --no-thumbnail video.mp4
 
 Use `telegram-upload --print-file-id report.pdf` to print the uploaded file ID. Use `telegram-upload --delete-on-success report.pdf` only when you want the local source removed after upload.
 
+On systems that allow moving an open file, an active upload continues reading from that open file.
+If the original path no longer points to the uploaded file, deletion is skipped. A source that moved
+before it was opened must be supplied at its new path. Keep the source path available throughout a
+split upload because later parts open it separately.
+
 ## Download
 
 ```text

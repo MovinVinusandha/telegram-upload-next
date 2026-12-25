@@ -81,7 +81,9 @@ class TelegramUploadClient(TransferClient):
 
     async def _send_file_message_async(self, entity, file, thumb, progress):
         attributes = file.file_attributes
-        force_document = file.force_file or (not attributes and get_file_mime(file.path) == 'video')
+        force_document = file.force_file or (
+            get_file_mime(file.path) == 'video' and (not attributes or not file.source_at_path())
+        )
         message = await invoke_async(
             self.send_file, entity, file, thumb=thumb,
             file_size=file.file_size if isinstance(file, File) else None,
@@ -184,8 +186,17 @@ class TelegramUploadClient(TransferClient):
 
         display = self.transfer_display
         with display.pause_live_rows() if display else nullcontext():
-            write('Deleting "{}"'.format(file.path))
-        os.remove(file.path)
+            if not file.source_at_path():
+                write(f"Warning: Skipping deletion because the original file moved from {file.path!r}.",
+                      err=True, style="warning")
+                return
+            try:
+                os.remove(file.path)
+            except (FileNotFoundError, NotADirectoryError):
+                write(f"Warning: Skipping deletion because the original file moved from {file.path!r}.",
+                      err=True, style="warning")
+            else:
+                write('Deleted "{}"'.format(file.path), err=True)
 
     def send_files(self, entity, files: Iterable[File], delete_on_success=False, print_file_id=False,
                    forward=(), send_as_media: bool = False):
