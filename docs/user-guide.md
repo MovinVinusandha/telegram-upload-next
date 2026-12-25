@@ -358,6 +358,8 @@ and the permissions of the account running the command. For connection failures,
 | 30 | Invalid proxy configuration. |
 | 31 | Invalid environment option. |
 
+Press Ctrl+C to interrupt a transfer. The CLI exits with status 1 and retains completed files.
+
 A download batch can finish other files before returning 29 for an unconfirmed download. Completed files
 remain available. In a concurrent batch, an exception stops pending work and may cancel active peers. Check
 the summary before rerunning the whole batch. The first error determines the exit status. Additional worker

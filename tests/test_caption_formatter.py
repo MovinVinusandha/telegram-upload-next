@@ -6,7 +6,7 @@ from unittest.mock import patch, MagicMock, mock_open, call
 from click.testing import CliRunner
 
 from telegram_upload.transfer.captions import Duration, FileSize, FileMedia, FilePath, CHUNK_SIZE, CaptionFormatter, \
-    test_caption_format
+    test_caption_format as caption_format_cli
 
 
 class TestDuration(unittest.TestCase):
@@ -419,6 +419,6 @@ class TestTestCaptionFormat(unittest.TestCase):
     def test_test_caption_format(self, mock_print: MagicMock):
         """Test the test_caption_format function."""
         runner = CliRunner()
-        result = runner.invoke(test_caption_format, [__file__, "{file.stem}"])
+        result = runner.invoke(caption_format_cli, [__file__, "{file.stem}"])
         self.assertEqual(0, result.exit_code)
         mock_print.assert_called_once_with(__file__.split("/")[-1].split(".")[0])

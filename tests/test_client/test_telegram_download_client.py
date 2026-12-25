@@ -2,6 +2,7 @@ import asyncio
 import json
 import sys
 import unittest
+from contextlib import asynccontextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch, mock_open, Mock, MagicMock, call, AsyncMock
@@ -11,6 +12,15 @@ from telethon.tl.types import DocumentAttributeFilename
 from telegram_upload.client.telegram_download_client import TelegramDownloadClient
 from telegram_upload.transfer.download import JoinDownloadSplitFiles
 from telegram_upload.exceptions import TelegramUploadNoSpaceError, TelegramUploadDataLoss
+
+@asynccontextmanager
+async def closing_chunks(chunks, *args, **kwargs):
+    iterator = chunks(*args, **kwargs)
+    try:
+        yield iterator
+    finally:
+        await iterator.aclose()
+
 
 CONFIG_DATA = {'api_hash': '', 'api_id': ''}
 
@@ -126,7 +136,7 @@ class TestTelegramDownloadClient(unittest.TestCase):
                         raise OSError('final chunk failed')
                     yield b'x' * (1 if offset == 8192 and outcome == 'short' else 4096)
 
-                self.client._iter_download = download_chunk
+                self.client._iter_download = lambda *args, **kwargs: closing_chunks(download_chunk, *args, **kwargs)
                 download = self.client._download_file(None, output, file_size=12288, part_size_kb=4)
                 if outcome == 'error':
                     with self.assertRaisesRegex(OSError, 'final chunk failed'):
@@ -162,7 +172,7 @@ class TestTelegramDownloadClient(unittest.TestCase):
                     cancelled.set()
                 yield b'unreachable'
 
-            self.client._iter_download = chunk
+            self.client._iter_download = lambda *args, **kwargs: closing_chunks(chunk, *args, **kwargs)
             with self.assertRaises(ConnectionResetError) as result:
                 await self.client._download_file(None, output, file_size=8192, part_size_kb=4)
             self.assertIs(result.exception, failure)
@@ -193,19 +203,31 @@ class TestTelegramDownloadClient(unittest.TestCase):
         with TemporaryDirectory() as directory:
             asyncio.run(download(Path(directory) / "download.bin"))
 
-    @patch("telegram_upload.client.telegram_download_client.TelegramDownloadClient.loop")
-    @patch("telegram_upload.client.telegram_download_client.TelegramDownloadClient._iter_download")
-    def test_iter_download_chunk_tasks(self, mock_iter_download: MagicMock, mock_loop: MagicMock):
-        mock_input_location = MagicMock()
-        part_size = 1024
-        dc_id = 1
-        msg_data = "msg_data"
-        file_size = 2048
-        tasks = list(self.client._iter_download_chunk_tasks(
-            mock_input_location, part_size, dc_id, msg_data, file_size
-        ))
-        self.assertEqual([mock_loop.create_task.return_value] * 2, tasks)
-        mock_iter_download.assert_has_calls([
-            call(mock_input_location, offset=0, request_size=part_size, dc_id=dc_id, msg_data=msg_data),
-            call(mock_input_location, offset=1024, request_size=part_size, dc_id=dc_id, msg_data=msg_data),
-        ], any_order=True)
+    def test_chunk_iterators_close_after_one_read_or_cancellation(self):
+        async def download():
+            first_closed = asyncio.Event()
+            first = MagicMock()
+            second = MagicMock()
+            first.__aenter__.return_value = first
+            second.__aenter__.return_value = second
+            first.__anext__.return_value = b"x" * 4096
+            first.__aexit__.side_effect = lambda *args: first_closed.set()
+
+            async def wait_for_cancellation():
+                await asyncio.Future()
+
+            second.__anext__.side_effect = wait_for_cancellation
+            self.client._iter_download = Mock(side_effect=[first, second])
+            tasks = list(self.client._iter_download_chunk_tasks(None, 4096, 1, None, 8192))
+            await asyncio.wait_for(first_closed.wait(), timeout=2)
+            tasks[1].cancel()
+            self.assertEqual(await tasks[0], b"x" * 4096)
+            with self.assertRaises(asyncio.CancelledError):
+                await tasks[1]
+            second.__aexit__.assert_awaited_once()
+            self.client._iter_download.assert_has_calls([
+                call(None, offset=0, request_size=4096, dc_id=1, msg_data=None),
+                call(None, offset=4096, request_size=4096, dc_id=1, msg_data=None),
+            ])
+
+        asyncio.run(download())

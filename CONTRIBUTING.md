@@ -20,6 +20,16 @@ uv run --locked ruff format --check .
 
 Use `uv run pytest tests/test_cli.py` to run a subset of tests. To check coverage, run `uv run pytest --cov=telegram_upload --cov-report=term-missing`.
 
+Build the docs with the Python 3.14 development environment using
+`uv run --locked --group docs sphinx-build -W -b html docs docs/_build/html`.
+The lockfile selects patched Docutils on Python 3.13 and later. Older Python
+versions still resolve documentation dependencies with known advisories.
+Use the patched environment when building documentation from untrusted sources.
+
+Run `uv audit --locked` to check the full lockfile. Use
+`uv audit --locked --no-default-groups` to check the runtime and optional
+extras separately from test and documentation tooling.
+
 CI tests CPython 3.8 through 3.15. To reproduce those checks locally, run the following from the repository root.
 
 ```sh
@@ -122,3 +132,34 @@ Keep the original workflow artifacts. Fix the failed environment approval or pub
 Concurrent batches use a fixed number of workers on the Telethon client loop. The workers consume a shared iterator and keep a slot through request retries and FloodWait. The CLI keeps ordered and dependent modes on the sequential path. When changing scheduling, test cancellation and failure with pending files, and check that downloads with matching filenames retain distinct destinations.
 
 Keep CLI error formatting in `telegram_upload.exceptions`. Pass specific exceptions up from transfer code so the CLI can select an exit status and emit safe debug frames after the transfer display closes. Keep raw RPC messages, request data, and exception arguments out of diagnostic output. Test failure paths with mocked Telegram calls and assert stderr separately from stdout.
+
+## Transfer performance checks
+
+From the repository root, run the scheduler simulation:
+
+```sh
+uv run --locked python docs/benchmarks/transfer_scheduler.py
+```
+
+The simulation runs 12 and 3,000 files with one, two, and three workers and
+a 1 ms asynchronous delay per file. It reports elapsed time, files per
+second, process CPU time, peak traced Python allocations, and maximum active
+transfers. The Rich run updates progress for each file and renders a sample
+dashboard every 100 files to a discarded stream at 80 columns. Peak traced
+allocations are a Python heap measure. These results measure simulated I/O
+and rendering work and cannot predict Telegram transfer speeds.
+
+For a live check, use a dedicated test account, session, and private test chat.
+Use small and large batches of disposable files and record file counts,
+total bytes, elapsed time, and the final transfer summary for each run.
+Repeat with `--concurrent 1`, `--concurrent 2`, and `--concurrent 3` under
+comparable conditions. Use a fresh download directory for every run and
+compare file hashes with the originals. Record any retries and FloodWait
+delays alongside the timings.
+
+For cancellation checks, press Ctrl+C during an active transfer and during
+any naturally occurring retry or rate-limit wait. Check that completed files
+are intact, incomplete downloads have been cleaned up, the prompt is usable,
+and the command reports exit code 1. Repeat in a narrow terminal and with
+stderr redirected to a file. Use filenames with spaces, Unicode, and
+brackets to check their display.
