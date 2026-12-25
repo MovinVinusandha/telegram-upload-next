@@ -181,10 +181,10 @@ def test_download_ctrl_c_drains_transfer_and_reports_remaining_files(monkeypatch
         client.find_files.return_value = [MagicMock(document=MagicMock(size=size)) for size in (3, 2, 1)]
         client.download_files.side_effect = lambda *args: TelegramDownloadClient.download_files(client, *args)
         monkeypatch.setattr(client, "download_media", download_media)
-        result = CliRunner().invoke(download, [])
+        result = CliRunner().invoke(download, ["--config", "test-config.json"])
 
     assert result.exit_code == 1, result.output
-    assert cleaned_up == [True]
+    assert cleaned_up == [True], result.output
     assert "3 files | 1 successful, 0 failed, 0 skipped, 1 cancelled, 1 unprocessed" in result.output
     assert "1.0B transferred" in result.output
 
