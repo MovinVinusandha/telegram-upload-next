@@ -30,6 +30,7 @@ NETWORK_ERRNOS = {errno.ENETDOWN, errno.ENETUNREACH, errno.EHOSTUNREACH, errno.E
 
 
 class TransferClient(TelegramClient):
+    transfer_display = None
     _transfer_retries = None
 
     def configure_transfer_retries(self, retries=DEFAULT_RETRIES, max_flood_wait=DEFAULT_MAX_FLOOD_WAIT, report=None):

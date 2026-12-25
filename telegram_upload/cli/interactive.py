@@ -1,7 +1,7 @@
 import asyncio
 from typing import AsyncIterator, Tuple, TypeVar
 
-import click
+from telegram_upload.terminal import write
 from prompt_toolkit.formatted_text import AnyFormattedText
 from prompt_toolkit.key_binding import KeyBindings, KeyPressEvent
 from prompt_toolkit.widgets import CheckboxList, RadioList
@@ -92,7 +92,7 @@ async def show_checkboxlist(iterator, not_items_error='No items were found. Exit
         checkbox_list = IterableCheckboxList(iterator)
         await checkbox_list._init(iterator)
     except IndexError:
-        click.echo(not_items_error, err=True)
+        write(not_items_error, err=True, style="error")
         return []
     return await show_cli_widget(checkbox_list)
 
@@ -102,6 +102,6 @@ async def show_radiolist(iterator, not_items_error='No items were found. Exiting
         radio_list = IterableRadioList(iterator)
         await radio_list._init(iterator)
     except IndexError:
-        click.echo(not_items_error, err=True)
+        write(not_items_error, err=True, style="error")
         return None
     return await show_cli_widget(radio_list)
