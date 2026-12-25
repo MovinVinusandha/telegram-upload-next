@@ -13,7 +13,7 @@ from telegram_upload.config import SESSION_FILE
 from telegram_upload.exceptions import TelegramProxyError, TelegramUploadError
 
 
-CONFIG_DATA = {'api_hash': '', 'api_id': ''}
+CONFIG_DATA = {'api_hash': 'fake-hash', 'api_id': 123}
 
 
 class TestPhoneMatch(unittest.TestCase):
@@ -65,7 +65,8 @@ class TestTelegramManagerClient(unittest.TestCase):
         TelegramManagerClient(config_file, proxy=proxy)
         mock_init.assert_called_once_with(
             SESSION_FILE, CONFIG_DATA["api_id"], CONFIG_DATA["api_hash"], proxy=("proxy.my.site", 443, "secret"),
-            connection=ConnectionTcpMTProxyRandomizedIntermediate
+            connection=ConnectionTcpMTProxyRandomizedIntermediate,
+            base_logger=mock_init.call_args.kwargs["base_logger"],
         )
 
     @patch('builtins.open', mock_open(read_data=json.dumps(CONFIG_DATA)))
@@ -80,13 +81,14 @@ class TestTelegramManagerClient(unittest.TestCase):
         first_name = "first_name"
         last_name = "last_name"
         max_attempts = 3
+        code_callback = MagicMock(return_value="123456")
         TelegramManagerClient(config_file).start(
             phone, password, bot_token=bot_token, force_sms=force_sms, first_name=first_name, last_name=last_name,
-            max_attempts=max_attempts
+            max_attempts=max_attempts, code_callback=code_callback,
         )
         mock_start.assert_called_once_with(
             phone=phone, password=password, bot_token=bot_token, force_sms=force_sms, first_name=first_name,
-            last_name=last_name, max_attempts=max_attempts,
+            last_name=last_name, max_attempts=max_attempts, code_callback=code_callback,
         )
 
     @patch.object(TelegramManagerClient, '__init__', return_value=None)

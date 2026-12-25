@@ -1,8 +1,9 @@
+import asyncio
 import itertools
 import os
 import shutil
 
-from telethon.helpers import get_running_loop as get_telethon_loop
+from telethon.helpers import _maybe_await, get_running_loop as get_telethon_loop
 
 from telegram_upload._compat import scandir
 from telegram_upload.exceptions import TelegramEnvironmentError
@@ -47,8 +48,18 @@ def async_to_sync(coro):
     loop = get_telethon_loop()
     if loop.is_running():
         return coro
-    else:
-        return loop.run_until_complete(coro)
+    task = loop.create_task(coro)
+    try:
+        return loop.run_until_complete(task)
+    except KeyboardInterrupt:
+        task.cancel()
+        loop.run_until_complete(asyncio.gather(task, return_exceptions=True))
+        raise
+
+
+async def invoke_async(function, *args, **kwargs):
+    """Call a Telethon sync wrapper while its loop is running."""
+    return await _maybe_await(function(*args, **kwargs))
 
 
 async def aislice(iterator, limit):
@@ -72,9 +83,13 @@ async def sync_to_async_iterator(iterator):
         yield value
 
 
-def get_environment_integer(environment_name: str, default_value: int):
+def get_environment_integer(environment_name: str, default_value: int, *, minimum=0):
     """Get an integer from an environment variable."""
     value = os.environ.get(environment_name, default_value)
-    if isinstance(value, int) or value.isdigit():
-        return int(value)
-    raise TelegramEnvironmentError(f"Environment variable {environment_name} must be an integer")
+    try:
+        number = int(value)
+    except ValueError as error:
+        raise TelegramEnvironmentError(f"Environment variable {environment_name} must be an integer.") from error
+    if number < minimum:
+        raise TelegramEnvironmentError(f"Environment variable {environment_name} must be at least {minimum}.")
+    return number

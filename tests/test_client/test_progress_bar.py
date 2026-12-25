@@ -1,20 +1,13 @@
-import unittest
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 from telegram_upload.transfer.progress import get_progress_bar
 
 
-class TestGetProgressBar(unittest.TestCase):
-    @patch("telegram_upload.transfer.progress.click")
-    def test_get_progress_bar(self, mock_click: MagicMock):
-        action = "action"
-        file = "file"
-        length = 100
-        current = 10
-        progress, bar = get_progress_bar(action, file, length)
-        progress(current, None)
-        progress(5, None)  # The bar should not go back
-        mock_click.progressbar.assert_called_once_with(label=f"{action} \"{file}\"", length=length)
-        self.assertEqual(0, mock_click.progressbar.return_value.pos)
-        mock_click.progressbar.return_value.update.assert_called_once_with(current)
-        self.assertEqual(mock_click.progressbar.return_value, bar)
+def test_absolute_rich_progress():
+    with patch("telegram_upload.transfer.progress.Progress") as progress_class:
+        callback, bar = get_progress_bar("Uploading", "[bold]file", 100)
+        bar.add_task.assert_called_once_with("Uploading '[bold]file'", total=100)
+        callback(10, 100)
+        callback(5, None)
+        assert [call.kwargs["completed"] for call in bar.update.call_args_list] == [10, 5]
+        progress_class.return_value.start.assert_called_once()

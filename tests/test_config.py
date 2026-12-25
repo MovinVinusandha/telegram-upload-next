@@ -14,9 +14,11 @@ class TestDefaultConfig(unittest.TestCase):
     @patch('telegram_upload.config.os')
     @patch('telegram_upload.config.click')
     @patch('telegram_upload.config.json')
-    def test_create(self, m_json, m_click, m_os):
+    @patch('telegram_upload.config.account_prompt', return_value='api_hash')
+    def test_create(self, m_prompt, m_json, m_click, m_os):
         m_os.path.lexists.return_value = False
-        m_click.prompt.side_effect = ['api_id', 'api_hash']
+        m_click.prompt.return_value = 'api_id'
         self.assertEqual(default_config(), CONFIG_FILE)
+        m_prompt.assert_called_once_with('Enter your api_hash', password=True)
         self.assertEqual(m_json.dump.call_count, 1)
         self.assertEqual(m_json.dump.call_args[0][0], {'api_id': 'api_id', 'api_hash': 'api_hash'})
