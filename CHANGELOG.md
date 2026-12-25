@@ -8,14 +8,25 @@ This project is an independently maintained fork of [Nekmo/telegram-upload](http
 
 ### [Unreleased]
 
+### [1.0.0-beta.3] - 2026-12-25
+
+Beta pre-release for telegram-upload-next. This release adds concurrent uploads and downloads, graceful Ctrl+C cancellation, and a Rich terminal dashboard.
+
+Install or upgrade with `python -m pip install --upgrade 'telegram-upload-next==1.0.0b3'` in a virtual environment. For an isolated uv tool install or upgrade, run `uv tool install 'telegram-upload-next==1.0.0b3'`.
+
 #### Added
 
-- Added `--concurrent` for independent uploads and downloads, defaulting to one and capped at three.
+- Added `--concurrent` for independent uploads and downloads, defaulting to one. Values above three are reduced to three with a warning.
 
 - Added a Rich terminal dashboard for uploads and downloads with a batch header, per-file metrics, retry and FloodWait countdowns, and final outcomes. Redirected stderr uses plain log lines.
 - Styled interactive help and terminal messages and hid API hashes and verification codes during entry.
 
 - Added `--debug` to show exception types and stack locations on stderr.
+
+#### Changed
+
+- Press Ctrl+C to stop active transfers gracefully. The summary reports cancellations and preserves completed files.
+- Show acknowledged bytes, recent speed, ETA, and completed, failed, skipped, and cancelled counts.
 
 #### Fixed
 
@@ -27,6 +38,14 @@ This project is an independently maintained fork of [Nekmo/telegram-upload](http
 - Return status 29 for unconfirmed downloads and 28 for filesystem out-of-space errors. Report concurrent batches interrupted by a transfer failure as failed or partially successful.
 - Exit with guidance when Telegram rejects API credentials so the configuration can be corrected explicitly.
 - Count upload bytes as chunks are acknowledged and report album completion after Telegram confirms delivery.
+
+#### Compatibility and limitations
+
+- No breaking CLI changes identified. Concurrent files can finish and appear in Telegram out of input order. Ordered and dependent transfer modes fall back to one file at a time.
+- Retries and FloodWait hold a transfer slot. Workers share the FloodWait cooldown. Actual throughput depends on the connection, disk and Telegram rate limits.
+- Regression coverage exercises concurrency, cancellation, error reporting, and progress rendering. The scheduler benchmark uses simulated I/O.
+
+Thanks to Movin Vinusandha for the Beta 3 work and to Nekmo and the [upstream contributors](https://github.com/Nekmo/telegram-upload) for the original project.
 
 ### [1.0.0-beta.2] - 2026-12-23
 
