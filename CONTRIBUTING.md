@@ -20,6 +20,16 @@ uv run --locked ruff format --check .
 
 Use `uv run pytest tests/test_cli.py` to run a subset of tests. To check coverage, run `uv run pytest --cov=telegram_upload --cov-report=term-missing`.
 
+Build the docs with the Python 3.14 development environment using
+`uv run --locked --group docs sphinx-build -W -b html docs docs/_build/html`.
+The lockfile selects patched Docutils on Python 3.13 and later. Older Python
+versions still resolve documentation dependencies with known advisories.
+Use the patched environment when building documentation from untrusted sources.
+
+Run `uv audit --locked` to check the full lockfile. Use
+`uv audit --locked --no-default-groups` to check the runtime and optional
+extras separately from test and documentation tooling.
+
 CI tests CPython 3.8 through 3.15. To reproduce those checks locally, run the following from the repository root.
 
 ```sh
