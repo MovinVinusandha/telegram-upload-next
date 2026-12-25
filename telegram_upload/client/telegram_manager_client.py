@@ -6,10 +6,11 @@ import sys
 from typing import Union
 
 import click
+from telethon import utils
 import telethon.sync  # noqa: F401 - enables synchronous Telethon calls
 from telethon.errors import ApiIdInvalidError, PasswordHashInvalidError, PhoneNumberInvalidError, UpdateAppToLoginError
 from telethon.network import ConnectionTcpMTProxyRandomizedIntermediate
-from telethon.tl.types import User, InputPeerUser
+from telethon.tl.types import Channel, ChannelForbidden, Chat, ChatForbidden, InputPeerUser, User
 
 from telegram_upload.client.proxy import (
     PROXY_ENVIRONMENT_VARIABLE_NAMES as PROXY_ENVIRONMENT_VARIABLE_NAMES,
@@ -117,6 +118,47 @@ class TelegramManagerClient(TelegramUploadClient, TelegramDownloadClient):
             raise TelegramUploadError(
                 'Telegram requires a newer login client. Rebuild the Docker image or update your installation.'
             ) from error
+
+    def check_upload_destination(self, destination, paths, *, force_file=False):
+        """Reject restrictions Telegram reports before any file data is uploaded."""
+        if destination == "me":
+            return
+        try:
+            chat = self.get_entity(destination)
+        except ValueError as error:
+            raise TelegramUploadError("Could not find the destination chat. Check its identifier and your access.") from error
+        if isinstance(chat, (ChatForbidden, ChannelForbidden)) or (
+            isinstance(chat, Chat) and (chat.left or chat.deactivated)
+        ) or (isinstance(chat, Channel) and chat.left and chat.join_to_send):
+            raise TelegramUploadError("The destination chat is inaccessible. Check your chat membership.")
+        if not isinstance(chat, (Chat, Channel)) or chat.creator:
+            return
+
+        admin = chat.admin_rights
+        if isinstance(chat, Channel) and chat.broadcast:
+            if not admin or not admin.post_messages:
+                raise TelegramUploadError("You need permission to post in the destination channel.")
+            return
+        restrictions = [getattr(chat, "banned_rights", None)]
+        if not admin:
+            restrictions.append(chat.default_banned_rights)
+        def denied(permission):
+            return any(getattr(rights, permission, False) for rights in restrictions)
+
+        media = ("send_docs", "send_photos", "send_videos", "send_audios", "send_voices", "send_roundvideos")
+        if denied("send_messages") or denied("send_media") or all(map(denied, media)):
+            raise TelegramUploadError("You do not have permission to send files in the destination chat.")
+        documents_denied = denied("send_docs")
+        photos_denied = denied("send_photos")
+        if documents_denied or photos_denied:
+            for path in paths:
+                if not force_file and utils.is_image(path):
+                    if photos_denied:
+                        raise TelegramUploadError(f"You do not have permission to send {path!r} as a photo in this chat.")
+                elif documents_denied and (
+                    force_file or not any(kind(path) for kind in (utils.is_audio, utils.is_video, utils.is_gif))
+                ):
+                    raise TelegramUploadError(f"You do not have permission to send {path!r} as a document in this chat.")
 
     @cached_property
     def me(self) -> Union[User, InputPeerUser]:

@@ -223,3 +223,20 @@ def test_no_color_and_dumb_terminal(monkeypatch, capsys):
     assert not output.out
     assert "[bold]file" in output.err and "No file was returned" in output.err
     assert "441234567890" not in output.err and "\x1b" not in output.err
+
+
+def test_live_speed_drops_to_zero_on_stall_and_recovers(monkeypatch):
+    now = 0
+    monkeypatch.setattr("telegram_upload.cli.transfer_display.time.monotonic", lambda: now)
+    with TransferDisplay() as display:
+        item = display.start("stall.bin", 1000)
+        now = 1
+        item(100, 1000)
+        assert "100.0B/s" in item.line("Downloading", now)
+        now = 3
+        item(100, 1000)  # A callback without new bytes is still a stall.
+        assert "0.0B/s | ETA ?" in item.line("Downloading", now)
+        assert any("0.0B/s" in str(row) for row in display.dashboard().renderables[1:])
+        now = 4
+        item(200, 1000)
+        assert item.rate(now) > 0

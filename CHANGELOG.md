@@ -19,6 +19,8 @@ This project is an independently maintained fork of [Nekmo/telegram-upload](http
 
 #### Fixed
 
+- Check for missing upload inputs and known destination restrictions before transferring file data.
+- Show live transfer speed from recent bytes and zero speed when transfers stall.
 - Report actionable Telegram, network, configuration, and filesystem errors while masking recognized credentials in diagnostics and transfer labels.
 - Preserve the initiating transfer error during shutdown and report additional worker and cleanup failures.
 - Return status 29 for unconfirmed downloads and 28 for filesystem out-of-space errors. Report concurrent batches interrupted by a transfer failure as failed or partially successful.

@@ -30,7 +30,11 @@ def test_invalid_transfer_retry_options_are_rejected_before_login(command, optio
 @pytest.mark.parametrize("command", [upload, download])
 def test_transfer_retry_options_configure_client(command):
     with patch("telegram_upload.cli.commands.TelegramManagerClient") as factory:
-        result = CliRunner().invoke(command, ["--config", "test.json", "--retries", "0", "--max-flood-wait", "17"])
+        args = ["--config", "test.json", "--retries", "0", "--max-flood-wait", "17"]
+        if command is upload:
+            factory.return_value.max_file_size = 10**6
+            args.append(__file__)
+        result = CliRunner().invoke(command, args)
 
     assert result.exit_code == 0, result.output
     args = factory.return_value.configure_transfer_retries.call_args.args
@@ -105,10 +109,9 @@ class TestUpload(unittest.TestCase):
 
         result = runner.invoke(upload, ['--config', 'config.json', '*.mkv',
                                        str(Path.cwd() / 'mounted' / '*.mp4'),
-                                       'literal[1].txt', '*.missing'])
+                                       'literal[1].txt'])
         self.assertEqual(result.exit_code, 0, result.output)
         self.assertEqual(uploaded, [paths[0], paths[1], paths[4], paths[2]])
-        self.assertIn('Skipping "*.missing" because the file does not exist. Check the path.', result.output)
 
     @patch('telegram_upload.cli.commands.default_config')
     @patch('telegram_upload.cli.commands.TelegramManagerClient')
@@ -141,12 +144,16 @@ class TestDownload(unittest.TestCase):
         mock_client.assert_not_called()
 
 
-def test_upload_preflight_failure_counts_known_files(tmp_path):
-    with patch("telegram_upload.cli.commands.TelegramManagerClient"):
-        result = CliRunner().invoke(upload, [str(tmp_path), str(tmp_path / "later")])
+def test_upload_rejects_missing_file_before_login(tmp_path):
+    existing = tmp_path / "existing.txt"
+    existing.write_text("data")
+    with patch("telegram_upload.cli.commands.TelegramManagerClient") as factory:
+        result = CliRunner().invoke(upload, [str(existing), str(tmp_path / "*.missing")])
 
-    assert result.exit_code != 0
-    assert "2 files | 0 successful, 1 failed, 0 skipped, 0 cancelled, 1 unprocessed" in result.output
+    assert result.exit_code == 1
+    assert "*.missing" in result.output and "does not exist" in result.output
+    factory.assert_not_called()
+
 
 
 def test_download_ctrl_c_drains_transfer_and_reports_remaining_files(monkeypatch):
@@ -180,3 +187,34 @@ def test_download_ctrl_c_drains_transfer_and_reports_remaining_files(monkeypatch
     assert cleaned_up == [True]
     assert "3 files | 1 successful, 0 failed, 0 skipped, 1 cancelled, 1 unprocessed" in result.output
     assert "1.0B transferred" in result.output
+
+
+@pytest.mark.parametrize("mode", [[], ["--album"], ["--concurrent", "3"]])
+@pytest.mark.parametrize("broadcast", [True, False])
+def test_upload_rejects_read_only_destination_before_sending(tmp_path, mode, broadcast):
+    from telethon.tl.types import Channel, ChatBannedRights, ChatPhotoEmpty
+
+    from telegram_upload.client import TelegramManagerClient
+
+    path = tmp_path / "sample.txt"
+    path.write_text("data")
+    with patch("telegram_upload.cli.commands.TelegramManagerClient") as factory:
+        client = factory.return_value
+        client.get_entity.return_value = Channel(
+            123,
+            "Read only",
+            ChatPhotoEmpty(),
+            None,
+            broadcast=broadcast,
+            default_banned_rights=ChatBannedRights(None, send_docs=True) if not broadcast else None,
+        )
+        client.check_upload_destination.side_effect = lambda *a, **kw: (
+            TelegramManagerClient.check_upload_destination(client, *a, **kw)
+        )
+        result = CliRunner().invoke(upload, ["--config", "test.json", "--to", "channel", *mode, str(path)])
+
+    assert result.exit_code == 1
+    assert ("need permission to post" if broadcast else "as a document in this chat") in result.output
+    client.send_files.assert_not_called()
+    client.send_files_as_album.assert_not_called()
+    client.send_files_concurrently.assert_not_called()

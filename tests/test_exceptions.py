@@ -63,7 +63,7 @@ def test_cli_safe_diagnostics(monkeypatch, failure, message, code):
     monkeypatch.setattr(commands, "TelegramManagerClient", create_client)
     runner = CliRunner(mix_stderr=False) if "mix_stderr" in signature(CliRunner).parameters else CliRunner()
     for debug in (False, True):
-        args = ["--config", "example.json", "input.bin"]
+        args = ["--config", "example.json", __file__]
         result = runner.invoke(commands.upload, (["--debug"] if debug else []) + args, color=False)
         assert result.exit_code == code
         assert result.stdout == ""
@@ -90,7 +90,7 @@ def test_invalid_proxy_and_chained_error_do_not_reveal_credentials(tmp_path):
 def test_config_validation_does_not_echo_invalid_json(tmp_path):
     config = tmp_path / "config.json"
     config.write_text('{"api_hash": "secret",')
-    result = CliRunner().invoke(commands.upload, ["--debug", "--config", str(config), "input.bin"])
+    result = CliRunner().invoke(commands.upload, ["--debug", "--config", str(config), __file__])
     assert result.exit_code == 1
     assert "Invalid config file" in result.output
     assert "JSONDecodeError" in result.output
@@ -112,7 +112,7 @@ def test_invalid_upload_chunk_setting_is_reported(tmp_path, monkeypatch):
     config = tmp_path / "config.json"
     config.write_text('{"api_id": 123, "api_hash": "fake-hash"}')
     monkeypatch.setenv("TELEGRAM_UPLOAD_PARALLEL_UPLOAD_BLOCKS", "0")
-    result = CliRunner().invoke(commands.upload, ["--config", str(config), "input.bin"])
+    result = CliRunner().invoke(commands.upload, ["--config", str(config), __file__])
     assert result.exit_code == 31
     assert "TELEGRAM_UPLOAD_PARALLEL_UPLOAD_BLOCKS must be at least 1" in result.output
 

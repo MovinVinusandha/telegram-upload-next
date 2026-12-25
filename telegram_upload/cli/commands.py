@@ -22,13 +22,14 @@ from telegram_upload.transfer.concurrent import MAX_CONCURRENT, transfer_limit
 from telegram_upload.transfer.download import KeepDownloadSplitFiles, JoinDownloadSplitFiles, get_message_file_attribute
 from telegram_upload.exceptions import (
     SESSION_ERRORS,
+    MissingFileError,
     TelegramInvalidFile,
     TelegramUploadError,
     diagnostics,
     failure_reason,
     preserve_failure,
 )
-from telegram_upload.transfer.upload import NoDirectoriesFiles, RecursiveFiles, NoLargeFiles, SplitFiles, is_valid_file
+from telegram_upload.transfer.upload import NoDirectoriesFiles, RecursiveFiles, NoLargeFiles, SplitFiles
 from telegram_upload.utils import async_to_sync, amap, sync_to_async_iterator
 
 
@@ -156,6 +157,30 @@ class MutuallyExclusiveOption(click.Option):
         return ', '.join([x.replace('_', '-') for x in self.mutually_exclusive])
 
 
+def upload_file_stat(path):
+    try:
+        return os.stat(path)
+    except FileNotFoundError as error:
+        raise MissingFileError(f"Upload file {path!r} does not exist. Check the path.") from error
+
+
+def upload_paths(patterns):
+    paths = []
+    for pattern in patterns:
+        try:
+            os.stat(pattern)
+        except FileNotFoundError as error:
+            matches = [] if os.path.lexists(pattern) else sorted(glob(pattern))
+            if not matches:
+                raise MissingFileError(f"Upload file {pattern!r} does not exist. Check the path.") from error
+            for path in matches:
+                upload_file_stat(path)
+            paths.extend(matches)
+        else:
+            paths.append(pattern)
+    return paths
+
+
 @click.command(cls=Command, epilog="Example: telegram-upload --concurrent 2 '*.mp4'")
 @concurrent_option
 @click.argument('files', nargs=-1)
@@ -216,6 +241,21 @@ def upload(files, to, config, delete_on_success, print_file_id, force_file, forw
         "Albums, sorting, splitting, forwarding, and upload deletion"
         if album or sort or large_files == "split" or forward or delete_on_success else False,
     )
+    if interactive and not files:
+        write('Select the local files to upload:')
+        write('[SPACE] Select file [ENTER] Next step')
+        files = async_to_sync(interactive_select_local_files())
+        if not files:
+            return
+    paths = upload_paths(files)
+    if not paths:
+        raise MissingFileError("Choose at least one file to upload.")
+    if thumbnail_file:
+        try:
+            os.stat(thumbnail_file)
+        except FileNotFoundError as error:
+            raise MissingFileError(f"Thumbnail file {thumbnail_file!r} does not exist. Check --thumbnail-file.") from error
+
     client = TelegramManagerClient(config or default_config(), proxy=proxy)
     with ExitStack() as stack:
         stack.enter_context(preserve_failure(client.disconnect))
@@ -224,37 +264,32 @@ def upload(files, to, config, delete_on_success, print_file_id, force_file, forw
         display.concurrency = limit
         client.transfer_display = display
         client.configure_transfer_retries(retries, max_flood_wait, display.retry)
-        if interactive and not files:
-            write('Select the local files to upload:')
-            write('[SPACE] Select file [ENTER] Next step')
-            files = async_to_sync(interactive_select_local_files())
-        if interactive and not files:
-            # No files selected. Exiting.
-            return
         if interactive and to is None:
             write('Select the recipient dialog of the files:')
             write('[SPACE] Select dialog [ENTER] Next step')
             to = async_to_sync(interactive_select_dialog(client))
         elif to is None:
             to = 'me'
-        paths = []
-        for file in files:
-            matches = [] if os.path.lexists(file) else sorted(glob(file))
-            paths.extend(matches or [file])
+        if to is None:
+            return
+        if isinstance(to, str) and to.lstrip("-+").isdigit():
+            to = int(to)
         if directories == 'fail' and large_files == 'fail':
             display.total = len(paths)
 
         def valid(file):
-            if is_valid_file(file, lambda message: write(message, err=True, style="warning")):
+            if upload_file_stat(file).st_size:
                 return True
+            write(f"Skipping {file!r} because it is empty.", err=True, style="warning")
             display.start(file, None, announce=False).finish("Skipped")
             return False
 
         files = filter(valid, paths)
         files = DIRECTORY_MODES[directories](client, files)
-        if directories == 'fail' and limit == 1:
-            # Validate now
-            files = list(files)
+        files = list(files)
+        if not files:
+            raise MissingFileError("No uploadable files were found.")
+        client.check_upload_destination(to, files, force_file=force_file)
         if no_thumbnail:
             thumbnail = False
         elif thumbnail_file:
@@ -263,7 +298,6 @@ def upload(files, to, config, delete_on_success, print_file_id, force_file, forw
             thumbnail = None
         total_size = None
         if limit > 1:
-            files = list(files)
             total_size = 0
             display.total = len(files) + display.index
             for path in files:
@@ -278,8 +312,6 @@ def upload(files, to, config, delete_on_success, print_file_id, force_file, forw
         if large_files == 'fail' and limit == 1:
             # Validate now
             files = list(files)
-        if isinstance(to, str) and to.lstrip("-+").isdigit():
-            to = int(to)
         if sort and natsorted:
             files = natsorted(files, key=lambda x: x.name)
         elif sort:

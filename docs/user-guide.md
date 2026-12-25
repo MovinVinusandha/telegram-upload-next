@@ -96,7 +96,7 @@ The default chat is **Saved Messages** (`me`). Later runs reuse your login sessi
 
 On a terminal, both transfer commands open a compact Rich header with the version, direction, selected chat, and effective concurrency. The header includes the file count and total size when available. Uploads using `--print-file-id` omit the header and continue writing file IDs to stdout.
 
-The dashboard shows one row per active file with its batch position, such as `[2/3]`, and a progress bar, percentage, bytes transferred, size, speed, and estimated time remaining. The batch line shows progress in bytes, aggregate speed, and elapsed time. A second line counts active, waiting, completed, failed, and cancelled files. Narrow terminals shorten filenames and reduce the metrics shown.
+The dashboard shows one row per active file with its batch position, such as `[2/3]`, and a progress bar, percentage, bytes transferred, size, speed, and estimated time remaining. The batch line shows progress in bytes, aggregate speed, and elapsed time. A second line counts active, waiting, completed, failed, and cancelled files. Narrow terminals shorten filenames and reduce the metrics shown. Live speed uses recent transfer bytes and drops to zero after two seconds without new bytes.
 
 Files start in **Preparing** and move to **Uploading** or **Downloading** as progress arrives. When Telegram asks the client to wait, **FloodWait** shows the remaining delay. **Retrying** shows a connection retry. Retry warnings include the attempt number. Restarted transfers use the latest byte count, so an earlier attempt does not inflate progress.
 
@@ -113,6 +113,10 @@ Redirected stderr and dumb terminals receive plain start, retry, and result line
 ```text
 telegram-upload [OPTIONS] [FILES]...
 ```
+
+An explicitly requested file or glob with no matches stops the batch before sign-in. Upload checks the
+destination for chat restrictions Telegram reports before sending file data. Telegram can still reject the final
+send if its rules depend on the media or permissions change during the transfer.
 
 For filenames with spaces, quote each path. Supply files directly or use interactive mode to pick them. The examples use `mychannel`, `first_chat`, and `second_chat` as placeholders for chats you can access.
 
