@@ -122,3 +122,34 @@ Keep the original workflow artifacts. Fix the failed environment approval or pub
 Concurrent batches use a fixed number of workers on the Telethon client loop. The workers consume a shared iterator and keep a slot through request retries and FloodWait. The CLI keeps ordered and dependent modes on the sequential path. When changing scheduling, test cancellation and failure with pending files, and check that downloads with matching filenames retain distinct destinations.
 
 Keep CLI error formatting in `telegram_upload.exceptions`. Pass specific exceptions up from transfer code so the CLI can select an exit status and emit safe debug frames after the transfer display closes. Keep raw RPC messages, request data, and exception arguments out of diagnostic output. Test failure paths with mocked Telegram calls and assert stderr separately from stdout.
+
+## Transfer performance checks
+
+From the repository root, run the scheduler simulation:
+
+```sh
+uv run --locked python docs/benchmarks/transfer_scheduler.py
+```
+
+The simulation runs 12 and 3,000 files with one, two, and three workers and
+a 1 ms asynchronous delay per file. It reports elapsed time, files per
+second, process CPU time, peak traced Python allocations, and maximum active
+transfers. The Rich run updates progress for each file and renders a sample
+dashboard every 100 files to a discarded stream at 80 columns. Peak traced
+allocations are a Python heap measure. These results measure simulated I/O
+and rendering work and cannot predict Telegram transfer speeds.
+
+For a live check, use a dedicated test account, session, and private test chat.
+Use small and large batches of disposable files and record file counts,
+total bytes, elapsed time, and the final transfer summary for each run.
+Repeat with `--concurrent 1`, `--concurrent 2`, and `--concurrent 3` under
+comparable conditions. Use a fresh download directory for every run and
+compare file hashes with the originals. Record any retries and FloodWait
+delays alongside the timings.
+
+For cancellation checks, press Ctrl+C during an active transfer and during
+any naturally occurring retry or rate-limit wait. Check that completed files
+are intact, incomplete downloads have been cleaned up, the prompt is usable,
+and the command reports exit code 1. Repeat in a narrow terminal and with
+stderr redirected to a file. Use filenames with spaces, Unicode, and
+brackets to check their display.
