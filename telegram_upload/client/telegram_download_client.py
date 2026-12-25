@@ -273,8 +273,12 @@ class TelegramDownloadClient(TransferClient):
             yield chunk
 
     def _iter_download_chunk_tasks(self, input_location, part_size, dc_id, msg_data, file_size):
-        for i in range(0, file_size, part_size):
-            yield self.loop.create_task(
-                anext(self._iter_download(input_location, offset=i, request_size=part_size, dc_id=dc_id,
-                                          msg_data=msg_data))
+        async def download_chunk(offset):
+            iterator = self._iter_download(
+                input_location, offset=offset, request_size=part_size, dc_id=dc_id, msg_data=msg_data
             )
+            async with iterator as chunks:
+                return await anext(chunks)
+
+        for offset in range(0, file_size, part_size):
+            yield self.loop.create_task(download_chunk(offset))
